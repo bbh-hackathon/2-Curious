@@ -19,13 +19,6 @@ import { useWebSocket } from "./hooks/useWebSocket";
 
 type ViewMode = "explore" | "observability";
 
-const LANGUAGES = [
-  { code: "en", label: "EN · English" },
-  { code: "de", label: "DE · Deutsch" },
-  { code: "es", label: "ES · Español" },
-  { code: "fr", label: "FR · Français" },
-] as const;
-
 function createTurnId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return crypto.randomUUID();
@@ -41,7 +34,6 @@ function getInitialView(): ViewMode {
 
 export function App() {
   const [view, setView] = useState<ViewMode>(getInitialView);
-  const [language, setLanguage] = useState<string>("en");
   const [question, setQuestion] = useState<string>("");
   const [buddyMessage, setBuddyMessage] = useState<string>(
     "Hi explorer! Snap a photo or ask how anything works.",
@@ -94,7 +86,7 @@ export function App() {
   }, []);
 
   const { connectionState, sessionId, models, lastError, send } = useWebSocket({
-    preferredLanguage: language,
+    preferredLanguage: "en",
     onMessage: handleServerMessage,
   });
 
@@ -139,15 +131,6 @@ export function App() {
     };
   }, [view]);
 
-  const handleLanguageChange = (nextLang: string): void => {
-    setLanguage(nextLang);
-    send({
-      type: "language.change",
-      turnId: createTurnId(),
-      language: nextLang,
-    });
-  };
-
   const submitPrompt = useCallback(
     (rawPrompt: string): boolean => {
       const trimmed = rawPrompt.trim();
@@ -158,10 +141,10 @@ export function App() {
         type: "text.query",
         turnId: createTurnId(),
         text: trimmed,
-        language,
+        language: "en",
       });
     },
-    [language, send],
+    [send],
   );
 
   const handleSubmitQuestion = (event: FormEvent<HTMLFormElement>): void => {
@@ -250,20 +233,6 @@ export function App() {
         </div>
 
         <div className="top-controls">
-          <label className="lang-select">
-            <span className="sr-only">Language</span>
-            <select
-              value={language}
-              onChange={(event) => handleLanguageChange(event.target.value)}
-            >
-              {LANGUAGES.map((item) => (
-                <option key={item.code} value={item.code}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
           <nav className="view-toggle" aria-label="Primary views">
             <button
               type="button"

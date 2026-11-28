@@ -115,17 +115,6 @@ label {
   margin-left: auto;
 }
 
-.lang-select select {
-  min-height: 44px;
-  padding: 0.45rem 0.65rem;
-  border-radius: 12px;
-  border: 2px solid #d7e0ff;
-  background: #ffffff;
-  font-size: 16px;
-  font-weight: 700;
-  color: #1c2440;
-}
-
 .view-toggle {
   display: flex;
   background: #eef2ff;
