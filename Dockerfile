@@ -14,6 +14,9 @@ COPY shared ./shared
 COPY server ./server
 COPY client ./client
 
+# F13 picture cache (demo wishes load instantly); empty on a clean checkout
+RUN mkdir -p server/.cache/f13
+
 RUN npm run typecheck && npm run build
 
 FROM node:22-slim AS runner
@@ -33,6 +36,7 @@ RUN npm ci --omit=dev --workspace=shared --workspace=server --include-workspace-
 COPY --from=builder /app/shared/dist ./shared/dist
 COPY --from=builder /app/server/dist ./server/dist
 COPY --from=builder /app/client/dist ./client/dist
+COPY --from=builder /app/server/.cache ./server/.cache
 
 RUN chown -R node:node /app
 USER node

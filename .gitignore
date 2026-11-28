@@ -29,3 +29,6 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+# F13 picture cache (demo speed-up)
+server/.cache/

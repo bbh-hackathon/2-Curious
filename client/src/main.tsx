@@ -1,15 +1,26 @@
-import { StrictMode } from "react";
+/// <reference types="vite/client" />
+import { StrictMode, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
-import "./styles.css";
 
 const rootEl = document.getElementById("root");
 if (!rootEl) {
   throw new Error("Root element #root not found");
 }
+const root = createRoot(rootEl);
+const path = window.location.pathname;
 
-createRoot(rootEl).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+async function boot(): Promise<void> {
+  let view: ReactElement;
+  if (path.startsWith("/observability") || path.startsWith("/legacy")) {
+    // Old stage lab + ClickHouse dashboard keep their own styles.
+    await import("./styles.css");
+    const { App } = await import("./App");
+    view = <App />;
+  } else {
+    const { KidApp } = await import("./kid/KidApp");
+    view = <KidApp />;
+  }
+  root.render(<StrictMode>{view}</StrictMode>);
+}
+
+void boot();

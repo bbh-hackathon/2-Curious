@@ -38,6 +38,7 @@ import { config, getActiveModels, getModelForStage } from "./config.js";
 import { getDevSampleById, getDevSamples } from "./dev-samples.js";
 import { generateStageBlueprint } from "./stage-blueprint.js";
 import { inspectSvgReadOnly } from "./svg-inspector.js";
+import { registerKidApi } from "./kids-api.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST_DIR = path.resolve(__dirname, "../../client/dist");
@@ -693,6 +694,8 @@ export async function buildServer(): Promise<FastifyInstance> {
     },
   });
 
+  await registerKidApi(app);
+
   app.get("/healthz", healthHandler);
   app.get("/api/health", healthHandler);
 
@@ -890,7 +893,8 @@ async function start(): Promise<void> {
 
   await app.listen({
     host: "0.0.0.0",
-    port: config.PORT,
+    // `npm run dev` uses 8090 so an old server on 8080 can never block local dev.
+    port: process.env.npm_lifecycle_event === "dev" ? 8090 : config.PORT,
   });
 }
 

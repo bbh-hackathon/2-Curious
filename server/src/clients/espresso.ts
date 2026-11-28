@@ -1,5 +1,64 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import OpenAI from "openai";
 import { config } from "../config.js";
+
+// ---------------------------------------------------------------------------
+// F13 result cache (memory + disk). The same request is instant the second
+// time: great for demos, and it saves the 2 requests/second rate limit.
+// ---------------------------------------------------------------------------
+const CACHE_DIR = fileURLToPath(new URL("../../.cache/f13/", import.meta.url));
+const memCache = new Map<string, EspressoGenerateResult>();
+try {
+  mkdirSync(CACHE_DIR, { recursive: true });
+} catch {
+  /* read-only disk: memory cache only */
+}
+
+function cacheKey(input: EspressoGenerateInput): string {
+  const img = input.imageBase64 ? createHash("sha1").update(input.imageBase64).digest("hex") : "";
+  return createHash("sha1")
+    .update(JSON.stringify([input.prompt.trim().toLowerCase(), input.labels ?? null, input.language ?? "", input.photo ?? null, img]))
+    .digest("hex");
+}
+
+function readCache(key: string): EspressoGenerateResult | undefined {
+  const hit = memCache.get(key);
+  if (hit) return hit;
+  const file = `${CACHE_DIR}${key}.json`;
+  try {
+    if (existsSync(file)) {
+      const val = JSON.parse(readFileSync(file, "utf8")) as EspressoGenerateResult;
+      memCache.set(key, val);
+      return val;
+    }
+  } catch {
+    /* ignore broken cache file */
+  }
+  return undefined;
+}
+
+function writeCache(key: string, val: EspressoGenerateResult): void {
+  memCache.set(key, val);
+  try {
+    writeFileSync(`${CACHE_DIR}${key}.json`, JSON.stringify(val));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Cached F13 call. Same signature as the raw call. */
+export async function generateEspressoIllustration(
+  input: EspressoGenerateInput,
+): Promise<EspressoGenerateResult> {
+  const key = cacheKey(input);
+  const hit = readCache(key);
+  if (hit) return { ...hit, latencyMs: 1, cached: true };
+  const result = await generateEspressoIllustrationRaw(input);
+  writeCache(key, result);
+  return result;
+}
 
 const ESPRESSO_BASE_URL = "https://ls-espresso-openai-yezmxbhcwq-ew.a.run.app/v1";
 
@@ -10,10 +69,14 @@ export interface EspressoGenerateInput {
   photo?: boolean;
   signal?: AbortSignal;
   simplifyPrompt?: (failedPrompt: string) => Promise<string>;
+  /** JPEG base64. F13 Espresso now accepts an image beside the words. */
+  imageBase64?: string;
 }
 
 export interface EspressoGenerateResult {
   svg: string;
+  cached?: boolean;
+  usedImage?: boolean;
   photoBase64?: string;
   promptUsed: string;
   latencyMs: number;
@@ -67,7 +130,7 @@ function getRetryAfterMs(error: unknown): number {
  * Strictly enforces timeout=300_000, maxRetries=0, and graceful single retries
  * for 422 unsupported_request and 429 rate_limit_exceeded per doc/f13-espresso-api.pdf.
  */
-export async function generateEspressoIllustration(
+async function generateEspressoIllustrationRaw(
   input: EspressoGenerateInput,
 ): Promise<EspressoGenerateResult> {
   if (!config.ESPRESSO_API_KEY) {
@@ -85,6 +148,8 @@ export async function generateEspressoIllustration(
   let promptToUse = input.prompt.trim().slice(0, 8000);
   let did422Retry = false;
   let did429Retry = false;
+  let useImage = Boolean(input.imageBase64);
+  let usedImage = false;
 
   const callOnce = async (
     prompt: string,
@@ -103,7 +168,17 @@ export async function generateEspressoIllustration(
     const completion = await client.chat.completions.create(
       {
         model: "espresso",
-        messages: [{ role: "user", content: prompt }],
+        messages: [
+          {
+            role: "user",
+            content: useImage
+              ? [
+                  { type: "text", text: prompt },
+                  { type: "image_url", image_url: { url: `data:image/jpeg;base64,${input.imageBase64}` } },
+                ]
+              : prompt,
+          },
+        ],
         ...(extraFields as object),
       },
       {
@@ -112,6 +187,7 @@ export async function generateEspressoIllustration(
     );
 
     const svg = completion.choices[0]?.message?.content?.trim() ?? "";
+    usedImage = useImage;
     if (!svg || !svg.includes("<svg")) {
       throw new Error("F13 Espresso returned an empty or non-SVG response.");
     }
@@ -134,10 +210,16 @@ export async function generateEspressoIllustration(
       return {
         svg: result.svg,
         photoBase64: result.photoBase64,
+        usedImage,
         promptUsed: promptToUse,
         latencyMs: Date.now() - startedAt,
       };
     } catch (err) {
+      // If the image was the problem, try once more with words only.
+      if (useImage && !(err instanceof OpenAI.APIError && err.status === 429)) {
+        useImage = false;
+        continue;
+      }
       if (
         err instanceof OpenAI.APIError &&
         (err.status === 422 || err.code === "unsupported_request") &&
