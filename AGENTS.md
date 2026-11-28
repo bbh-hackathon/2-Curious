@@ -85,6 +85,12 @@ npm run dev             # Local dev servers
   - **NEVER** add `allow-same-origin`, `allow-top-navigation`, `allow-forms`, or `allow-popups`.
   - Validate every `postMessage` event from the iframe (requiring `event.data?.source === "curious-minds-stage"`) with Zod before sending `part.tap` or triggering TTS.
 - **Raw SVG Fallback Preview:** Sanitize raw F13 Espresso SVG with `DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ["script", "foreignObject"], FORBID_ATTR: ["onload", "onerror", "onclick"] })` before rendering in the DOM.
+- **Mobile-First & Touch UX (Phones & Tablets First):**
+  - Kids primarily hold phones and tablets: design all views mobile-first (`360px`–`430px` portrait up to desktop), use `100dvh` (not `100vh`), enable `viewport-fit=cover`, and apply `env(safe-area-inset-*)` padding for notched displays.
+  - **Kid-sized touch targets:** Keep primary buttons, camera/mic controls, stage actions, and X-Ray slider hit areas at least `48px × 48px` with `touch-action: manipulation` (and `user-select: none` on hold-to-talk buttons to avoid long-press text selection).
+  - **Zero iOS auto-zoom & horizontal overflow:** Keep form inputs/selects at `font-size >= 16px` on mobile and prevent horizontal scroll (`overflow-x: clip`).
+  - **Stage-first layout & bottom thumb dock:** On narrow viewports (`<= 860px`), prioritize the Buddy Banner and Interactive Stage above the fold, keep camera + voice/text controls in a thumb-reachable sticky bottom dock, and collapse technical pipeline logs by default.
+  - **Touch-friendly generated HTML5 stages:** Ensure Gemini Stage 4 (`html5`) outputs responsive layouts (`max-width: 100%`, fluid SVG scaling, `pointerdown`/`click` handlers, and `>= 44px` tap targets) that work smoothly on touchscreens.
 - **Accessibility & Resilience:** Always keep the **text input fallback** working alongside push-to-talk voice, and provide built-in sample demo photos in `CameraCapture.tsx` for mic-less or camera-less environments.
 
 ---

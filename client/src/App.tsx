@@ -7,17 +7,23 @@ import {
   type ServerMessage,
   type StagePostMessage,
 } from "@curious-minds/shared";
-import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 import { StageViewer } from "./components/StageViewer";
 import { useWebSocket } from "./hooks/useWebSocket";
 
 type ViewMode = "explore" | "observability";
 
 const LANGUAGES = [
-  { code: "en", label: "English" },
-  { code: "de", label: "Deutsch" },
-  { code: "es", label: "Español" },
-  { code: "fr", label: "Français" },
+  { code: "en", label: "EN · English" },
+  { code: "de", label: "DE · Deutsch" },
+  { code: "es", label: "ES · Español" },
+  { code: "fr", label: "FR · Français" },
 ] as const;
 
 function createTurnId(): string {
@@ -38,7 +44,7 @@ export function App() {
   const [language, setLanguage] = useState<string>("en");
   const [question, setQuestion] = useState<string>("");
   const [buddyMessage, setBuddyMessage] = useState<string>(
-    "Hi explorer! Ask me how anything works, or upload a photo to start.",
+    "Hi explorer! Snap a photo or ask how anything works.",
   );
   const [stageLog, setStageLog] = useState<string[]>([]);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -142,21 +148,25 @@ export function App() {
     });
   };
 
+  const submitPrompt = useCallback(
+    (rawPrompt: string): boolean => {
+      const trimmed = rawPrompt.trim();
+      if (!trimmed) {
+        return false;
+      }
+      return send({
+        type: "text.query",
+        turnId: createTurnId(),
+        text: trimmed,
+        language,
+      });
+    },
+    [language, send],
+  );
+
   const handleSubmitQuestion = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    const trimmed = question.trim();
-    if (!trimmed) {
-      return;
-    }
-
-    const sent = send({
-      type: "text.query",
-      turnId: createTurnId(),
-      text: trimmed,
-      language,
-    });
-
-    if (sent) {
+    if (submitPrompt(question)) {
       setQuestion("");
     }
   };
@@ -204,6 +214,7 @@ export function App() {
       });
     };
     reader.readAsDataURL(file);
+    event.target.value = "";
   };
 
   const handleStageMessage = useCallback(
@@ -230,7 +241,10 @@ export function App() {
         <div className="brand">
           <span className="brand-dot" aria-hidden="true" />
           <h1>Curious Minds</h1>
-          <span className={`status-pill status-${connectionState}`}>
+          <span
+            className={`status-pill status-${connectionState}`}
+            aria-label={`Connection status: ${connectionState}`}
+          >
             {connectionState}
           </span>
         </div>
@@ -263,7 +277,7 @@ export function App() {
               className={view === "observability" ? "active" : ""}
               onClick={() => setView("observability")}
             >
-              Observability
+              Metrics
             </button>
           </nav>
         </div>
@@ -277,15 +291,48 @@ export function App() {
 
       {view === "explore" ? (
         <main className="explore-layout">
-          <section className="control-panel">
-            <div className="buddy-card">
+          <section className="buddy-card" aria-live="polite">
+            <div className="buddy-header">
               <div className="buddy-label">Curious Buddy</div>
-              <p>{buddyMessage}</p>
+              {previewUrl ? (
+                <div className="buddy-thumb-wrap">
+                  <img
+                    className="buddy-thumb"
+                    src={previewUrl}
+                    alt="Captured photo thumbnail"
+                  />
+                  <button
+                    type="button"
+                    className="thumb-clear"
+                    aria-label="Remove captured photo"
+                    onClick={() => setPreviewUrl(null)}
+                  >
+                    ×
+                  </button>
+                </div>
+              ) : null}
             </div>
+            <p>{buddyMessage}</p>
+          </section>
 
-            <div className="capture-card">
+          <section className="stage-panel">
+            <StageViewer
+              html={stageHtml}
+              rawSvg={rawSvg}
+              photoBase64={photoBase64}
+              connected={connectionState === "connected"}
+              onStageMessage={handleStageMessage}
+              onQuickPrompt={(prompt) => {
+                submitPrompt(prompt);
+              }}
+            />
+          </section>
+
+          <section className="control-panel">
+            <div className="input-dock">
               <label className="upload-button">
-                <span>Upload or Snap Photo</span>
+                <span aria-hidden="true">📷</span>
+                <span>Snap or Upload Photo</span>
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
@@ -293,28 +340,36 @@ export function App() {
                   onChange={handleFileUpload}
                 />
               </label>
-              {previewUrl ? (
+
+              <form className="question-form" onSubmit={handleSubmitQuestion}>
+                <input
+                  type="text"
+                  value={question}
+                  maxLength={MAX_TEXT_LENGTH}
+                  enterKeyHint="send"
+                  autoComplete="off"
+                  onChange={(event) => setQuestion(event.target.value)}
+                  placeholder="Ask anything... e.g. How does a bicycle work?"
+                  aria-label="Ask a question"
+                />
+                <button
+                  type="submit"
+                  disabled={connectionState !== "connected" || !question.trim()}
+                >
+                  Ask
+                </button>
+              </form>
+            </div>
+
+            {previewUrl ? (
+              <div className="capture-preview-desktop">
                 <img
                   className="photo-preview"
                   src={previewUrl}
                   alt="Captured exploration preview"
                 />
-              ) : null}
-            </div>
-
-            <form className="question-form" onSubmit={handleSubmitQuestion}>
-              <input
-                type="text"
-                value={question}
-                maxLength={MAX_TEXT_LENGTH}
-                onChange={(event) => setQuestion(event.target.value)}
-                placeholder="Ask anything... e.g. How does a bicycle work?"
-                aria-label="Ask a question"
-              />
-              <button type="submit" disabled={connectionState !== "connected"}>
-                Ask
-              </button>
-            </form>
+              </div>
+            ) : null}
 
             {cards.length > 0 ? (
               <div className="facts-card">
@@ -330,8 +385,11 @@ export function App() {
               </div>
             ) : null}
 
-            <div className="activity-card">
-              <h3>Pipeline Status</h3>
+            <details className="activity-card">
+              <summary>
+                <span>Pipeline Status</span>
+                <span className="activity-count">{stageLog.length}</span>
+              </summary>
               {stageLog.length === 0 ? (
                 <p className="muted">Waiting for your first curiosity turn...</p>
               ) : (
@@ -341,23 +399,14 @@ export function App() {
                   ))}
                 </ul>
               )}
-            </div>
-          </section>
-
-          <section className="stage-panel">
-            <StageViewer
-              html={stageHtml}
-              rawSvg={rawSvg}
-              photoBase64={photoBase64}
-              onStageMessage={handleStageMessage}
-            />
+            </details>
           </section>
         </main>
       ) : (
         <main className="observability-layout">
           <section className="obs-card">
             <h2>Active Gemini Per-Stage Models</h2>
-            <p className="muted">
+            <p className="muted session-line">
               Session: <code>{sessionId ?? "connecting..."}</code>
             </p>
             <div className="model-grid">
@@ -378,17 +427,17 @@ export function App() {
               <p className="muted">Could not load metrics: {metricsError}</p>
             ) : metrics ? (
               <div className="metrics-summary">
-                <div>
+                <div className="metric-tile">
                   <span className="metric-label">ClickHouse Status</span>
                   <strong>
                     {metrics.configured ? "Configured" : "Not Configured Yet"}
                   </strong>
                 </div>
-                <div>
+                <div className="metric-tile">
                   <span className="metric-label">Total Explorations</span>
                   <strong>{metrics.totalExplorations}</strong>
                 </div>
-                <div>
+                <div className="metric-tile">
                   <span className="metric-label">Error Rate</span>
                   <strong>{(metrics.errorRate * 100).toFixed(1)}%</strong>
                 </div>

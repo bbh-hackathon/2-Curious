@@ -10,14 +10,24 @@ export interface StageViewerProps {
   html: string | null;
   rawSvg: string | null;
   photoBase64: string | null;
+  connected: boolean;
   onStageMessage?: (message: StagePostMessage) => void;
+  onQuickPrompt?: (prompt: string) => void;
 }
+
+const STARTER_PROMPTS = [
+  { label: "Bicycle", prompt: "How does a bicycle work?" },
+  { label: "Rocket", prompt: "How does a space rocket blast off?" },
+  { label: "Flower", prompt: "How does a flower make food from sunlight?" },
+] as const;
 
 export function StageViewer({
   html,
   rawSvg,
   photoBase64,
+  connected,
   onStageMessage,
+  onQuickPrompt,
 }: StageViewerProps) {
   const [xrayOpacity, setXrayOpacity] = useState<number>(0.5);
 
@@ -89,15 +99,17 @@ export function StageViewer({
         </div>
         {photoBase64 ? (
           <label className="xray-slider-control">
-            <span>Magic X-Ray Slider</span>
+            <span className="xray-slider-end">Photo</span>
             <input
               type="range"
               min={0}
               max={1}
               step={0.01}
               value={xrayOpacity}
+              aria-label="Magic X-Ray Slider"
               onChange={(event) => setXrayOpacity(Number(event.target.value))}
             />
+            <span className="xray-slider-end">X-Ray</span>
           </label>
         ) : null}
       </div>
@@ -106,12 +118,27 @@ export function StageViewer({
 
   return (
     <div className="stage-empty">
-      <div className="stage-empty-badge">Stage Ready</div>
+      <div className="stage-empty-badge">Interactive Stage</div>
       <h2>Snap a photo or ask a curious question!</h2>
       <p>
         Your talking, clickable HTML5 vector toy and Magic X-Ray view will
         appear right here.
       </p>
+      {onQuickPrompt ? (
+        <div className="starter-chips" aria-label="Try a starter question">
+          {STARTER_PROMPTS.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              className="starter-chip"
+              disabled={!connected}
+              onClick={() => onQuickPrompt(item.prompt)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
