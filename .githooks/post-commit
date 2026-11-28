@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "${SKIP_CLOUDRUN_DEPLOY:-0}" = "1" ]; then
+  echo "[post-commit] Skipping Cloud Run deploy (SKIP_CLOUDRUN_DEPLOY=1)."
+  exit 0
+fi
+
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+DEPLOY_SCRIPT="${ROOT_DIR}/scripts/deploy-cloudrun.sh"
+
+if [ ! -x "${DEPLOY_SCRIPT}" ]; then
+  echo "[post-commit] Deploy script not executable or missing: ${DEPLOY_SCRIPT}" >&2
+  exit 0
+fi
+
+if ! docker info >/dev/null 2>&1; then
+  echo "[post-commit] Docker daemon is not running — skipping auto-deploy. Run 'npm run deploy' once Docker Desktop is open." >&2
+  exit 0
+fi
+
+echo "[post-commit] Building container image and deploying to GCP Cloud Run..."
+"${DEPLOY_SCRIPT}"

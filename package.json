@@ -15,7 +15,9 @@
     "dev": "npm run build -w shared && concurrently -n shared,server,client -c cyan,green,magenta \"npm run dev -w shared\" \"npm run dev -w server\" \"npm run dev -w client\"",
     "typecheck": "npm run build -w shared && npm run typecheck -w shared && npm run typecheck -w server && npm run typecheck -w client",
     "build": "npm run build -w shared && npm run build -w client && npm run build -w server",
-    "start": "node server/dist/index.js"
+    "start": "node server/dist/index.js",
+    "deploy": "bash scripts/deploy-cloudrun.sh",
+    "hooks:install": "git config --local core.hooksPath .githooks"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
