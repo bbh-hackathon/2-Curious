@@ -71,19 +71,23 @@ Models can be tuned per pipeline stage via environment variables without code ch
 
 ```text
 2-Curious/
+├── AGENTS.md                   # Coding agent rules & stack invariants
 ├── README.md
-├── SPEC.md                 # Full technical specification & Mermaid diagrams
-├── f13-espresso-api.pdf    # F13 Espresso API reference
-├── Dockerfile              # Multi-stage Node 22 slim, non-root, port 8080
-├── .github/workflows/      # CI/CD deployment to GCP Cloud Run (europe-west3)
-├── shared/                 # Zod schemas & typed WebSocket protocol
-├── server/                 # Node 22 + Fastify + ws + partner clients
-└── client/                 # React + Vite + HTML5 stage & /observability UI
+├── doc/
+│   ├── spec/
+│   │   └── SPEC.md             # Full technical specification & Mermaid diagrams
+│   └── f13-espresso-api.pdf    # F13 Espresso API reference
+├── Dockerfile                  # Multi-stage Node 22 slim, non-root, port 8080
+├── .github/workflows/          # CI/CD deployment to GCP Cloud Run (europe-west3)
+├── shared/                     # Zod schemas & typed WebSocket protocol
+├── server/                     # Node 22 + Fastify + ws + partner clients
+└── client/                     # React + Vite + HTML5 stage & /observability UI
 ```
 
 ---
 
 ## Documentation
 
-- [`SPEC.md`](./SPEC.md) — Complete technical specification, architecture & sequence diagrams, WebSocket protocol, SVG inspector contract, Cloud Run deployment, and build milestones.
-- [`f13-espresso-api.pdf`](./f13-espresso-api.pdf) — F13 Espresso API documentation.
+- [`doc/spec/SPEC.md`](./doc/spec/SPEC.md) — Complete technical specification, architecture & sequence diagrams, WebSocket protocol, SVG inspector contract, Cloud Run deployment, and build milestones.
+- [`doc/f13-espresso-api.pdf`](./doc/f13-espresso-api.pdf) — F13 Espresso API documentation.
+- [`AGENTS.md`](./AGENTS.md) — Engineering guidelines, SDK rules, and security invariants for AI coding agents.
