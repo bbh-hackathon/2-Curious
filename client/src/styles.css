@@ -1,0 +1,374 @@
+:root {
+  color-scheme: light;
+  font-family: "Nunito", "Quicksand", system-ui, -apple-system, sans-serif;
+  background: #f5f7ff;
+  color: #1c2440;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.app-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.5rem;
+  background: #ffffff;
+  border-bottom: 2px solid #e4e9ff;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.brand h1 {
+  font-size: 1.3rem;
+  margin: 0;
+}
+
+.brand-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #ff7a59, #ffc857);
+}
+
+.status-pill {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+}
+
+.status-connected {
+  background: #dff7e7;
+  color: #146c37;
+}
+
+.status-connecting {
+  background: #fff3d1;
+  color: #8a5a00;
+}
+
+.status-disconnected {
+  background: #ffe2e2;
+  color: #a11a1a;
+}
+
+.top-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.lang-select select {
+  padding: 0.45rem 0.75rem;
+  border-radius: 10px;
+  border: 2px solid #d7e0ff;
+  background: #ffffff;
+  font-weight: 600;
+}
+
+.view-toggle {
+  display: flex;
+  background: #eef2ff;
+  padding: 0.25rem;
+  border-radius: 12px;
+  gap: 0.25rem;
+}
+
+.view-toggle button {
+  border: none;
+  background: transparent;
+  padding: 0.45rem 0.85rem;
+  border-radius: 9px;
+  font-weight: 700;
+  cursor: pointer;
+  color: #425080;
+}
+
+.view-toggle button.active {
+  background: #ffffff;
+  color: #1c2440;
+  box-shadow: 0 1px 4px rgba(28, 36, 64, 0.12);
+}
+
+.error-banner {
+  background: #fff1f0;
+  color: #9e1c1c;
+  padding: 0.65rem 1.5rem;
+  font-weight: 600;
+  border-bottom: 1px solid #ffd0cc;
+}
+
+.explore-layout {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(300px, 390px) 1fr;
+  gap: 1.25rem;
+  padding: 1.25rem 1.5rem;
+}
+
+.control-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.buddy-card,
+.capture-card,
+.facts-card,
+.activity-card,
+.obs-card {
+  background: #ffffff;
+  border-radius: 18px;
+  padding: 1rem 1.15rem;
+  box-shadow: 0 6px 20px rgba(38, 60, 128, 0.06);
+  border: 1px solid #e7ecff;
+}
+
+.buddy-label {
+  font-size: 0.75rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #5b4df5;
+  margin-bottom: 0.35rem;
+}
+
+.buddy-card p {
+  margin: 0;
+  line-height: 1.45;
+  font-size: 1rem;
+}
+
+.upload-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 0.85rem 1rem;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #4f6ef7, #7c4dff);
+  color: #ffffff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.upload-button input {
+  display: none;
+}
+
+.photo-preview {
+  margin-top: 0.85rem;
+  width: 100%;
+  max-height: 200px;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 2px solid #e6ebff;
+}
+
+.question-form {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.question-form input {
+  flex: 1;
+  padding: 0.8rem 1rem;
+  border-radius: 14px;
+  border: 2px solid #d7e0ff;
+  font-size: 0.95rem;
+}
+
+.question-form button {
+  padding: 0.8rem 1.25rem;
+  border-radius: 14px;
+  border: none;
+  background: #ff7a59;
+  color: #ffffff;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.question-form button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.activity-card h3,
+.facts-card h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+}
+
+.activity-card ul,
+.facts-card ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.88rem;
+  color: #445075;
+}
+
+.muted {
+  color: #657197;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.stage-panel {
+  background: #ffffff;
+  border-radius: 22px;
+  border: 2px solid #e4e9ff;
+  box-shadow: 0 8px 28px rgba(38, 60, 128, 0.08);
+  min-height: 520px;
+  display: flex;
+  overflow: hidden;
+}
+
+.stage-frame-wrapper,
+.stage-iframe {
+  width: 100%;
+  height: 100%;
+  min-height: 520px;
+  border: none;
+}
+
+.stage-svg-fallback {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 1rem;
+  gap: 1rem;
+}
+
+.stage-svg-stack {
+  position: relative;
+  flex: 1;
+  display: grid;
+  place-items: center;
+}
+
+.stage-xray-photo,
+.stage-svg-layer {
+  grid-area: 1 / 1;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.xray-slider-control {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-weight: 700;
+}
+
+.xray-slider-control input {
+  flex: 1;
+}
+
+.stage-empty {
+  margin: auto;
+  text-align: center;
+  max-width: 440px;
+  padding: 2rem;
+}
+
+.stage-empty-badge {
+  display: inline-block;
+  padding: 0.3rem 0.8rem;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4f6ef7;
+  font-weight: 800;
+  font-size: 0.8rem;
+  margin-bottom: 0.8rem;
+}
+
+.stage-empty h2 {
+  margin: 0 0 0.5rem;
+}
+
+.stage-empty p {
+  margin: 0;
+  color: #5b678f;
+  line-height: 1.5;
+}
+
+.observability-layout {
+  max-width: 960px;
+  width: 100%;
+  margin: 1.5rem auto;
+  padding: 0 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.model-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.85rem;
+  margin-top: 1rem;
+}
+
+.model-tile {
+  background: #f6f8ff;
+  border: 1px solid #dfe6ff;
+  border-radius: 12px;
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.model-stage {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  font-weight: 800;
+  color: #5b4df5;
+}
+
+.metrics-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+
+.metric-label {
+  display: block;
+  font-size: 0.8rem;
+  color: #657197;
+  margin-bottom: 0.25rem;
+}
+
+@media (max-width: 860px) {
+  .explore-layout {
+    grid-template-columns: 1fr;
+  }
+}
