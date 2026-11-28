@@ -20,6 +20,12 @@ import {
 import Fastify, { type FastifyInstance } from "fastify";
 import type { RawData, WebSocket } from "ws";
 import { z } from "zod";
+import {
+  closeClickHouse,
+  getMetricsSnapshot,
+  initClickHouse,
+  recordPipelineEvent,
+} from "./clients/clickhouse.js";
 import { generateEspressoIllustration } from "./clients/espresso.js";
 import {
   analyzePhotoWithVision,
@@ -28,7 +34,7 @@ import {
   simplifyEspressoPrompt,
   type VisionAnalysis,
 } from "./clients/gemini.js";
-import { config, getActiveModels } from "./config.js";
+import { config, getActiveModels, getModelForStage } from "./config.js";
 import { getDevSampleById, getDevSamples } from "./dev-samples.js";
 import { generateStageBlueprint } from "./stage-blueprint.js";
 import { inspectSvgReadOnly } from "./svg-inspector.js";
@@ -108,7 +114,7 @@ async function runPlanEspressoBlueprintPipeline(params: {
         turnId,
         stage: "planner",
         message:
-          "Add GEMINI_API_KEY and ESPRESSO_API_KEY to .env to run live AI generation (or test the built-in samples above!).",
+          "Add GEMINI_API_KEY and ESPRESSO_API_KEY to .env to run live AI generation (or test the built-in worlds above!).",
         recoverable: true,
       });
       return;
@@ -130,6 +136,19 @@ async function runPlanEspressoBlueprintPipeline(params: {
     });
     const plan = planned.data;
     state.lastSubject = plan.subject;
+
+    recordPipelineEvent({
+      sessionId: state.sessionId,
+      turnId,
+      stage: "planner",
+      provider: "gemini",
+      model: planned.model,
+      mode: plan.mode,
+      language: plan.language,
+      latencyMs: planned.latencyMs,
+      payloadBytes: Buffer.byteLength(plan.espressoPrompt, "utf8"),
+      status: "completed",
+    });
 
     sendFrame(socket, {
       type: "stage.status",
@@ -170,6 +189,19 @@ async function runPlanEspressoBlueprintPipeline(params: {
       hasPhoto: Boolean(espressoResult.photoBase64),
     });
 
+    recordPipelineEvent({
+      sessionId: state.sessionId,
+      turnId,
+      stage: "espresso",
+      provider: "espresso",
+      model: "espresso",
+      mode: plan.mode,
+      language: plan.language,
+      latencyMs: espressoResult.latencyMs,
+      payloadBytes: inspection.byteLength,
+      status: "completed",
+    });
+
     sendFrame(socket, {
       type: "stage.status",
       turnId,
@@ -187,7 +219,7 @@ async function runPlanEspressoBlueprintPipeline(params: {
       labels: inspection.labels.map((l) => l.text),
     });
 
-    // Step 3: Post-F13 Gemini Gamified Stage Blueprint (non-destructive!)
+    // Step 3: Post-F13 Gemini Non-Destructive Gamified Stage Blueprint
     sendFrame(socket, {
       type: "stage.status",
       turnId,
@@ -203,6 +235,22 @@ async function runPlanEspressoBlueprintPipeline(params: {
       question: question ?? vision?.suggestedQuestion,
       language: plan.language,
       signal: controller.signal,
+    });
+
+    recordPipelineEvent({
+      sessionId: state.sessionId,
+      turnId,
+      stage: "html5",
+      provider: "gemini",
+      model: blueprintResult.model,
+      mode: plan.mode,
+      language: plan.language,
+      latencyMs: blueprintResult.latencyMs,
+      payloadBytes: Buffer.byteLength(
+        JSON.stringify(blueprintResult.blueprint),
+        "utf8",
+      ),
+      status: "completed",
     });
 
     sendFrame(socket, {
@@ -224,7 +272,23 @@ async function runPlanEspressoBlueprintPipeline(params: {
     if (controller.signal.aborted) {
       return;
     }
-    log.error({ err, sessionId: state.sessionId, turnId }, "Live turn pipeline error");
+    log.error(
+      { err, sessionId: state.sessionId, turnId },
+      "Live turn pipeline error",
+    );
+    recordPipelineEvent({
+      sessionId: state.sessionId,
+      turnId,
+      stage: "pipeline",
+      provider: "server",
+      model: getModelForStage("html5"),
+      mode: vision?.mode ?? "xray",
+      language,
+      latencyMs: 1,
+      payloadBytes: 0,
+      status: "failed",
+      errorCode: err instanceof Error ? err.name : "PIPELINE_ERROR",
+    });
     sendFrame(socket, {
       type: "stage.status",
       turnId,
@@ -254,6 +318,19 @@ async function handleImageCapture(
 ): Promise<void> {
   const decodedBytes = Buffer.byteLength(message.imageBase64, "base64");
   if (decodedBytes > MAX_IMAGE_BYTES) {
+    recordPipelineEvent({
+      sessionId: state.sessionId,
+      turnId: message.turnId,
+      stage: "vision",
+      provider: "gemini",
+      model: getModelForStage("vision"),
+      mode: "xray",
+      language: state.preferredLanguage,
+      latencyMs: 1,
+      payloadBytes: decodedBytes,
+      status: "failed",
+      errorCode: "PAYLOAD_TOO_LARGE",
+    });
     sendFrame(socket, {
       type: "error",
       turnId: message.turnId,
@@ -277,7 +354,8 @@ async function handleImageCapture(
       turnId: message.turnId,
       mode: "xray",
       subject: "Photo received",
-      summary: "Configure GEMINI_API_KEY & ESPRESSO_API_KEY to analyze live photos.",
+      summary:
+        "Configure GEMINI_API_KEY & ESPRESSO_API_KEY to analyze live photos.",
     });
     return;
   }
@@ -301,6 +379,19 @@ async function handleImageCapture(
     state.lastVision = visionRes.data;
     state.lastSubject = visionRes.data.subject;
 
+    recordPipelineEvent({
+      sessionId: state.sessionId,
+      turnId: message.turnId,
+      stage: "vision",
+      provider: "gemini",
+      model: visionRes.model,
+      mode: visionRes.data.mode,
+      language: state.preferredLanguage,
+      latencyMs: visionRes.latencyMs,
+      payloadBytes: decodedBytes,
+      status: "completed",
+    });
+
     sendFrame(socket, {
       type: "stage.status",
       turnId: message.turnId,
@@ -319,7 +410,6 @@ async function handleImageCapture(
 
     releaseController(state, controller);
 
-    // Automatically turn the snapped photo into an interactive F13 + Gemini game!
     await runPlanEspressoBlueprintPipeline({
       socket,
       state,
@@ -335,6 +425,19 @@ async function handleImageCapture(
       return;
     }
     log.error({ err, sessionId: state.sessionId }, "Gemini Vision failed");
+    recordPipelineEvent({
+      sessionId: state.sessionId,
+      turnId: message.turnId,
+      stage: "vision",
+      provider: "gemini",
+      model: getModelForStage("vision"),
+      mode: "xray",
+      language: state.preferredLanguage,
+      latencyMs: 1,
+      payloadBytes: decodedBytes,
+      status: "failed",
+      errorCode: "VISION_FAILED",
+    });
     sendFrame(socket, {
       type: "stage.status",
       turnId: message.turnId,
@@ -361,6 +464,18 @@ async function handlePartTap(
   log: FastifyInstance["log"],
 ): Promise<void> {
   if (!config.GEMINI_API_KEY) {
+    recordPipelineEvent({
+      sessionId: state.sessionId,
+      turnId: message.turnId,
+      stage: "followup",
+      provider: "gemini",
+      model: getModelForStage("followup"),
+      mode: state.lastVision?.mode ?? "xray",
+      language: state.preferredLanguage,
+      latencyMs: 1,
+      payloadBytes: Buffer.byteLength(message.label, "utf8"),
+      status: "completed",
+    });
     sendFrame(socket, {
       type: "stage.status",
       turnId: message.turnId,
@@ -387,6 +502,19 @@ async function handlePartTap(
       subject: state.lastSubject,
       language: state.preferredLanguage,
       signal: controller.signal,
+    });
+
+    recordPipelineEvent({
+      sessionId: state.sessionId,
+      turnId: message.turnId,
+      stage: "followup",
+      provider: "gemini",
+      model: followup.model,
+      mode: state.lastVision?.mode ?? "xray",
+      language: state.preferredLanguage,
+      latencyMs: followup.latencyMs,
+      payloadBytes: Buffer.byteLength(followup.text, "utf8"),
+      status: "completed",
     });
 
     sendFrame(socket, {
@@ -475,6 +603,18 @@ function handleClientMessage(
     }
 
     case "audio.end": {
+      recordPipelineEvent({
+        sessionId: state.sessionId,
+        turnId: message.turnId,
+        stage: "asr",
+        provider: "gradium",
+        model: "gradium-eu-asr",
+        mode: "xray",
+        language: state.preferredLanguage,
+        latencyMs: 1,
+        payloadBytes: 0,
+        status: "skipped",
+      });
       sendFrame(socket, {
         type: "stage.status",
         turnId: message.turnId,
@@ -529,6 +669,8 @@ export async function buildServer(): Promise<FastifyInstance> {
     },
   });
 
+  await initClickHouse(app.log);
+
   // Register @fastify/websocket BEFORE declaring routes
   await app.register(fastifyWebsocket, {
     options: {
@@ -536,33 +678,26 @@ export async function buildServer(): Promise<FastifyInstance> {
     },
   });
 
-  app.get("/healthz", async () => {
-    return {
-      status: "ok",
-      service: "curious-minds",
-      timestamp: new Date().toISOString(),
-      uptimeSeconds: Math.round(process.uptime()),
-      models: getActiveModels(),
-      partners: {
-        gemini: Boolean(config.GEMINI_API_KEY),
-        espresso: Boolean(config.ESPRESSO_API_KEY),
-        gradium: Boolean(config.GRADIUM_API_KEY),
-        tavily: Boolean(config.TAVILY_API_KEY),
-        clickhouse: Boolean(config.CLICKHOUSE_URL),
-      },
-    };
+  const healthHandler = async () => ({
+    status: "ok",
+    service: "curious-minds",
+    timestamp: new Date().toISOString(),
+    uptimeSeconds: Math.round(process.uptime()),
+    models: getActiveModels(),
+    partners: {
+      gemini: Boolean(config.GEMINI_API_KEY),
+      espresso: Boolean(config.ESPRESSO_API_KEY),
+      gradium: Boolean(config.GRADIUM_API_KEY),
+      tavily: Boolean(config.TAVILY_API_KEY),
+      clickhouse: Boolean(config.CLICKHOUSE_URL),
+    },
   });
 
+  app.get("/healthz", healthHandler);
+  app.get("/api/health", healthHandler);
+
   app.get("/api/metrics", async (): Promise<MetricsResponse> => {
-    return {
-      configured: Boolean(config.CLICKHOUSE_URL),
-      totalExplorations: 0,
-      errorRate: 0,
-      modeBreakdown: {},
-      stageLatencies: [],
-      recentTurns: [],
-      models: getActiveModels(),
-    };
+    return getMetricsSnapshot();
   });
 
   app.get("/api/stage/samples", async () => {
@@ -585,7 +720,9 @@ export async function buildServer(): Promise<FastifyInstance> {
     const body = parsed.data;
     const sample = body.sampleId ? getDevSampleById(body.sampleId) : undefined;
     if (body.sampleId && !sample) {
-      return reply.code(404).send({ error: `Unknown sampleId: ${body.sampleId}` });
+      return reply
+        .code(404)
+        .send({ error: `Unknown sampleId: ${body.sampleId}` });
     }
 
     const svg = body.svg ?? sample?.svg;
@@ -608,6 +745,19 @@ export async function buildServer(): Promise<FastifyInstance> {
       subject,
       question,
       language,
+    });
+
+    recordPipelineEvent({
+      sessionId: "stage-lab",
+      turnId: randomUUID(),
+      stage: "html5",
+      provider: "gemini",
+      model: result.model,
+      mode,
+      language,
+      latencyMs: result.latencyMs,
+      payloadBytes: result.inspection.byteLength,
+      status: "completed",
     });
 
     const responsePayload: StageRenderResponse = {
@@ -674,7 +824,8 @@ export async function buildServer(): Promise<FastifyInstance> {
         sendFrame(socket, {
           type: "error",
           stage: "server",
-          message: "Something went wrong handling your request. Please try again!",
+          message:
+            "Something went wrong handling your request. Please try again!",
           recoverable: true,
         });
       }
@@ -682,12 +833,18 @@ export async function buildServer(): Promise<FastifyInstance> {
 
     socket.on("close", () => {
       cleanupConnection(state);
-      app.log.info({ sessionId: state.sessionId }, "WebSocket client disconnected");
+      app.log.info(
+        { sessionId: state.sessionId },
+        "WebSocket client disconnected",
+      );
     });
 
     socket.on("error", (err) => {
       cleanupConnection(state);
-      app.log.warn({ err, sessionId: state.sessionId }, "WebSocket connection error");
+      app.log.warn(
+        { err, sessionId: state.sessionId },
+        "WebSocket connection error",
+      );
     });
   });
 
@@ -720,6 +877,7 @@ async function start(): Promise<void> {
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info({ signal }, "Shutting down server");
     await app.close();
+    await closeClickHouse();
     process.exit(0);
   };
 

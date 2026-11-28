@@ -1,12 +1,9 @@
 import {
-  MAX_IMAGE_BYTES,
   MAX_TEXT_LENGTH,
-  MetricsResponseSchema,
   StageRenderResponseSchema,
   StageSampleMetaSchema,
   type DidYouKnowCard,
   type ExperienceMode,
-  type MetricsResponse,
   type ServerMessage,
   type StageBlueprint,
   type StagePostMessage,
@@ -14,7 +11,6 @@ import {
 } from "@curious-minds/shared";
 import {
   Activity,
-  Camera,
   FolderUp,
   ImagePlus,
   Sparkles,
@@ -30,6 +26,11 @@ import {
   type FormEvent,
 } from "react";
 import { z } from "zod";
+import {
+  CameraCapture,
+  type CapturedPhotoPayload,
+} from "./components/CameraCapture";
+import { Observability } from "./components/Observability";
 import { StageViewer } from "./components/StageViewer";
 import { useWebSocket } from "./hooks/useWebSocket";
 
@@ -41,13 +42,6 @@ const SamplesResponseSchema = z.object({
   espressoConfigured: z.boolean().optional(),
   html5Model: z.string(),
 });
-
-const LANGUAGES = [
-  { code: "en", label: "🇬🇧 EN" },
-  { code: "de", label: "🇩🇪 DE" },
-  { code: "es", label: "🇪🇸 ES" },
-  { code: "fr", label: "🇫🇷 FR" },
-] as const;
 
 function createTurnId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -84,7 +78,6 @@ function describeStageProgress(stage: string, state: string): string | null {
 
 export function App() {
   const [view, setView] = useState<ViewMode>(getInitialView);
-  const [language, setLanguage] = useState<string>("en");
   const [question, setQuestion] = useState<string>("");
   const [buddyMessage, setBuddyMessage] = useState<string | null>(null);
   const [liveStatusMessage, setLiveStatusMessage] = useState<string | null>(
@@ -112,8 +105,6 @@ export function App() {
   );
   const [customMode, setCustomMode] = useState<ExperienceMode>("xray");
   const [cards, setCards] = useState<DidYouKnowCard[]>([]);
-  const [metrics, setMetrics] = useState<MetricsResponse | null>(null);
-  const [metricsError, setMetricsError] = useState<string | null>(null);
 
   const didAutoLoadSampleRef = useRef<boolean>(false);
 
@@ -182,7 +173,7 @@ export function App() {
   }, []);
 
   const { connectionState, sessionId, models, lastError, send } = useWebSocket({
-    preferredLanguage: language,
+    preferredLanguage: "en",
     onMessage: handleServerMessage,
   });
 
@@ -216,7 +207,7 @@ export function App() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...payload,
-            language,
+            language: "en",
           }),
         });
         if (!response.ok) {
@@ -249,10 +240,10 @@ export function App() {
         setLiveStatusMessage(null);
       }
     },
-    [language],
+    [],
   );
 
-  // Auto-load sample only if ?sample=... is passed or on first boot
+  // Auto-load requested sample (or default Bicycle adventure so kids land straight in a playable world!)
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/stage/samples", { signal: controller.signal })
@@ -287,40 +278,6 @@ export function App() {
       controller.abort();
     };
   }, [renderStageFromApi]);
-
-  useEffect(() => {
-    if (view !== "observability") {
-      return;
-    }
-
-    const controller = new AbortController();
-    setMetricsError(null);
-
-    fetch("/api/metrics", { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
-        }
-        const json: unknown = await response.json();
-        const parsed = MetricsResponseSchema.safeParse(json);
-        if (!parsed.success) {
-          throw new Error("Invalid metrics payload");
-        }
-        setMetrics(parsed.data);
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) {
-          return;
-        }
-        setMetricsError(
-          err instanceof Error ? err.message : "Failed to load metrics",
-        );
-      });
-
-    return () => {
-      controller.abort();
-    };
-  }, [view]);
 
   const handleLoadSample = (sample: StageSampleMeta): void => {
     setActiveSampleId(sample.id);
@@ -382,74 +339,45 @@ export function App() {
     reader.readAsDataURL(file);
   };
 
-  const handleLanguageChange = (nextLang: string): void => {
-    setLanguage(nextLang);
-    send({
-      type: "language.change",
-      turnId: createTurnId(),
-      language: nextLang,
-    });
-  };
+  const submitPrompt = useCallback(
+    (rawPrompt: string): boolean => {
+      const trimmed = rawPrompt.trim();
+      if (!trimmed) return false;
+
+      setLiveStatusMessage("🧠 Planning your interactive toy with Gemini...");
+      setBuddyMessage(`Ooh, great question! "${trimmed}" — let's build your toy!`);
+      return send({
+        type: "text.query",
+        turnId: createTurnId(),
+        text: trimmed,
+        language: "en",
+      });
+    },
+    [send],
+  );
 
   const handleSubmitQuestion = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    const trimmed = question.trim();
-    if (!trimmed) return;
-
-    setLiveStatusMessage("🧠 Planning your interactive toy with Gemini...");
-    setBuddyMessage(`Ooh, great question! "${trimmed}" — let's build your toy!`);
-    const sent = send({
-      type: "text.query",
-      turnId: createTurnId(),
-      text: trimmed,
-      language,
-    });
-
-    if (sent) {
+    if (submitPrompt(question)) {
       setQuestion("");
     }
   };
 
-  const handleFileUpload = (event: ChangeEvent<HTMLInputElement>): void => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > MAX_IMAGE_BYTES) {
-      setBuddyMessage("That photo is over 6 MB — try a smaller photo!");
-      return;
-    }
-
-    const mimeType =
-      file.type === "image/png" ||
-      file.type === "image/webp" ||
-      file.type === "image/jpeg"
-        ? file.type
-        : null;
-
-    if (!mimeType) {
-      setBuddyMessage("Please upload a JPEG, PNG, or WebP photo.");
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === "string" ? reader.result : null;
-      if (!dataUrl) return;
-      const commaIndex = dataUrl.indexOf(",");
-      if (commaIndex === -1) return;
-      const base64 = dataUrl.slice(commaIndex + 1);
-      setPreviewUrl(dataUrl);
+  const handlePhotoCapture = useCallback(
+    (payload: CapturedPhotoPayload) => {
+      const turnId = createTurnId();
+      setPreviewUrl(payload.dataUrl);
       setLiveStatusMessage("👀 Looking closely at your photo with Gemini Vision...");
       setBuddyMessage("Awesome photo! Let me see what you snapped...");
       send({
         type: "image.capture",
-        turnId: createTurnId(),
-        mimeType,
-        imageBase64: base64,
+        turnId,
+        mimeType: payload.mimeType,
+        imageBase64: payload.base64,
       });
-    };
-    reader.readAsDataURL(file);
-  };
+    },
+    [send],
+  );
 
   const handleStageMessage = useCallback(
     (message: StagePostMessage) => {
@@ -476,7 +404,7 @@ export function App() {
 
   return (
     <div className="app-shell">
-      {/* Compact Arcade Top Navigation + Instant Sample Switcher */}
+      {/* Compact Arcade Top Navigation + Instant F13 World Switcher */}
       <header className="top-bar">
         <div className="brand">
           <span className="brand-badge" aria-hidden="true">
@@ -551,19 +479,6 @@ export function App() {
         ) : null}
 
         <div className="top-controls">
-          <select
-            className="mini-select"
-            value={language}
-            onChange={(event) => handleLanguageChange(event.target.value)}
-            aria-label="Language"
-          >
-            {LANGUAGES.map((item) => (
-              <option key={item.code} value={item.code}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-
           <nav className="view-toggle" aria-label="Primary views">
             <button
               type="button"
@@ -577,7 +492,7 @@ export function App() {
               className={view === "observability" ? "active" : ""}
               onClick={() => setView("observability")}
             >
-              Stats
+              Metrics
             </button>
           </nav>
         </div>
@@ -591,75 +506,81 @@ export function App() {
 
       {view === "explore" ? (
         <main className="playground-layout">
-          {/* Prominent Create / Snap Photo / Ask Dock — ALWAYS Visible Above the Fold! */}
-          <section className="create-hero-dock" aria-label="Snap a photo or ask a question">
-            <label className="btn-3d btn-3d-violet snap-hero-btn">
-              <Camera size={19} />
-              <span>Upload / Snap Photo</span>
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                capture="environment"
-                onChange={handleFileUpload}
-              />
-            </label>
+          {/* Prominent Create / CameraCapture (Snap + Demo Photos) + Ask Dock */}
+          <section
+            className="create-hero-dock"
+            aria-label="Snap a photo or ask a question"
+          >
+            <div className="create-top-row">
+              {previewUrl ? (
+                <div className="uploaded-thumb-pill">
+                  <img
+                    className="dock-thumb"
+                    src={previewUrl}
+                    alt="Uploaded photo preview"
+                  />
+                  <button
+                    type="button"
+                    className="thumb-clear-btn"
+                    onClick={() => setPreviewUrl(null)}
+                    aria-label="Clear uploaded photo preview"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              ) : null}
 
-            {previewUrl ? (
-              <div className="uploaded-thumb-pill">
-                <img
-                  className="dock-thumb"
-                  src={previewUrl}
-                  alt="Uploaded photo preview"
+              <form className="ask-dock-form" onSubmit={handleSubmitQuestion}>
+                <input
+                  type="text"
+                  value={question}
+                  maxLength={MAX_TEXT_LENGTH}
+                  enterKeyHint="send"
+                  autoComplete="off"
+                  onChange={(event) => setQuestion(event.target.value)}
+                  placeholder='Ask anything to draw live! e.g. "How does a volcano work?" or "Show me a guitar"'
+                  aria-label="Ask Buddy a question"
                 />
                 <button
-                  type="button"
-                  className="thumb-clear-btn"
-                  onClick={() => setPreviewUrl(null)}
-                  aria-label="Clear uploaded photo preview"
+                  type="submit"
+                  className="btn-3d btn-3d-coral create-submit-btn"
+                  disabled={
+                    connectionState !== "connected" ||
+                    Boolean(liveStatusMessage) ||
+                    !question.trim()
+                  }
                 >
-                  <X size={13} />
+                  <Wand2 size={16} />
+                  <span>Create Toy!</span>
                 </button>
-              </div>
-            ) : null}
+              </form>
 
-            <form className="ask-dock-form" onSubmit={handleSubmitQuestion}>
-              <input
-                type="text"
-                value={question}
-                maxLength={MAX_TEXT_LENGTH}
-                onChange={(event) => setQuestion(event.target.value)}
-                placeholder='Ask anything to draw live! e.g. "How does a volcano work?" or "Show me a guitar"'
-                aria-label="Ask Buddy a question"
-              />
-              <button
-                type="submit"
-                className="btn-3d btn-3d-coral create-submit-btn"
-                disabled={connectionState !== "connected" || Boolean(liveStatusMessage)}
-              >
-                <Wand2 size={16} />
-                <span>Create Toy!</span>
-              </button>
-            </form>
+              <details className="pipeline-activity-drawer">
+                <summary title="View live Gemini & F13 pipeline timings">
+                  <Activity size={15} />
+                  <span>Log</span>
+                  <span className="log-count">{stageLog.length}</span>
+                </summary>
+                <div className="pipeline-activity-popover">
+                  <strong>Live AI Pipeline Log</strong>
+                  {stageLog.length === 0 ? (
+                    <p className="muted">Waiting for your first turn...</p>
+                  ) : (
+                    <ul>
+                      {stageLog.map((entry, idx) => (
+                        <li key={`${idx}-${entry}`}>{entry}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </details>
+            </div>
 
-            <details className="pipeline-activity-drawer">
-              <summary title="View live Gemini & F13 pipeline timings">
-                <Activity size={15} />
-                <span>Log</span>
-                <span className="log-count">{stageLog.length}</span>
-              </summary>
-              <div className="pipeline-activity-popover">
-                <strong>Live AI Pipeline Log</strong>
-                {stageLog.length === 0 ? (
-                  <p className="muted">Waiting for your first turn...</p>
-                ) : (
-                  <ul>
-                    {stageLog.map((entry, idx) => (
-                      <li key={`${idx}-${entry}`}>{entry}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </details>
+            <CameraCapture
+              disabled={connectionState !== "connected" || Boolean(liveStatusMessage)}
+              onCapture={handlePhotoCapture}
+              onError={(message) => setBuddyMessage(message)}
+            />
           </section>
 
           {/* Full-Bleed Hero Gamified Stage */}
@@ -668,6 +589,7 @@ export function App() {
               html={stageHtml}
               rawSvg={rawSvg}
               photoBase64={photoBase64}
+              connected={connectionState === "connected"}
               blueprint={blueprint}
               blueprintSource={blueprintSource}
               blueprintModel={blueprintModel}
@@ -675,6 +597,9 @@ export function App() {
               liveStatusMessage={liveStatusMessage}
               liveBuddyMessage={buddyMessage}
               onStageMessage={handleStageMessage}
+              onQuickPrompt={(prompt) => {
+                submitPrompt(prompt);
+              }}
             />
           </section>
 
@@ -690,50 +615,7 @@ export function App() {
           ) : null}
         </main>
       ) : (
-        <main className="observability-layout">
-          <section className="obs-card">
-            <h2>Active Gemini Per-Stage Models</h2>
-            <p className="muted">
-              Session: <code>{sessionId ?? "connecting..."}</code>
-            </p>
-            <div className="model-grid">
-              {Object.entries(models ?? metrics?.models ?? {}).map(
-                ([stage, modelName]) => (
-                  <div key={stage} className="model-tile">
-                    <span className="model-stage">{stage}</span>
-                    <code>{modelName}</code>
-                  </div>
-                ),
-              )}
-            </div>
-          </section>
-
-          <section className="obs-card">
-            <h2>ClickHouse Pipeline Telemetry</h2>
-            {metricsError ? (
-              <p className="muted">Could not load metrics: {metricsError}</p>
-            ) : metrics ? (
-              <div className="metrics-summary">
-                <div>
-                  <span className="metric-label">ClickHouse Status</span>
-                  <strong>
-                    {metrics.configured ? "Configured" : "Not Configured Yet"}
-                  </strong>
-                </div>
-                <div>
-                  <span className="metric-label">Total Explorations</span>
-                  <strong>{metrics.totalExplorations}</strong>
-                </div>
-                <div>
-                  <span className="metric-label">Error Rate</span>
-                  <strong>{(metrics.errorRate * 100).toFixed(1)}%</strong>
-                </div>
-              </div>
-            ) : (
-              <p className="muted">Loading metrics...</p>
-            )}
-          </section>
-        </main>
+        <Observability sessionId={sessionId} models={models} />
       )}
     </div>
   );

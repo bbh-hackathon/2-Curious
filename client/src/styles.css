@@ -2134,3 +2134,375 @@ body {
     touch-action: manipulation;
   }
 }
+
+
+/* ============================================================================
+   Integrated CameraCapture + Built-In Sample Photos + ClickHouse Observability
+   ============================================================================ */
+
+.create-hero-dock {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.55rem;
+}
+
+.create-top-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.camera-capture {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.upload-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding: 0.48rem 0.95rem;
+  border-radius: 14px;
+  border: 2.5px solid #1e1b4b;
+  background: linear-gradient(180deg, #a855f7 0%, #7c3aed 100%);
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 0 #4c1d95;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.upload-button input {
+  display: none;
+}
+
+.upload-button.is-disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.sample-photos-row {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  overflow-x: auto;
+  flex: 1;
+  min-width: 0;
+  scrollbar-width: none;
+}
+
+.sample-photos-row::-webkit-scrollbar {
+  display: none;
+}
+
+.sample-photo-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 40px;
+  padding: 0.32rem 0.7rem;
+  border-radius: 999px;
+  border: 2px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e1b4b;
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sample-photo-chip:hover:not(:disabled) {
+  border-color: #6366f1;
+  background: #f5f3ff;
+}
+
+.sample-photo-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sample-mode-tag {
+  font-size: 0.66rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+}
+
+.tag-x-ray {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.tag-doodle {
+  background: #ffedd5;
+  color: #c2410c;
+}
+
+.quick-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+@media (max-width: 860px) {
+  .create-hero-dock {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sample-photos-row {
+    display: none;
+  }
+
+  .upload-button {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
+/* ClickHouse Observability Dashboard Styles */
+.obs-card h2 {
+  margin: 0 0 0.35rem;
+  font-size: 1.15rem;
+}
+
+.obs-card h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+
+.obs-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.obs-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.obs-btn {
+  min-height: 44px;
+  padding: 0.45rem 0.85rem;
+  border-radius: 12px;
+  border: 2px solid #1e1b4b;
+  background: #ffffff;
+  color: #1e1b4b;
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.obs-btn-active {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #166534;
+}
+
+.obs-error {
+  margin: 0.65rem 0 0;
+  color: #b91c1c;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.metric-tile {
+  background: #f6f8ff;
+  border: 2px solid #dfe6ff;
+  border-radius: 14px;
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.mode-bars,
+.latency-list,
+.waterfall-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.mode-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.mode-bar-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.88rem;
+}
+
+.mode-name {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.bar-track {
+  position: relative;
+  height: 10px;
+  width: 100%;
+  border-radius: 999px;
+  background: #eef2ff;
+  overflow: hidden;
+}
+
+.bar-track-tall {
+  height: 14px;
+}
+
+.bar-fill,
+.bar-fill-p50,
+.bar-fill-p95 {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  border-radius: 999px;
+}
+
+.latency-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.latency-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  font-size: 0.86rem;
+}
+
+.latency-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.stage-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.provider-pill,
+.mode-pill {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  padding: 0.12rem 0.48rem;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #425080;
+}
+
+.model-code {
+  font-size: 0.8rem;
+  color: #475569;
+  word-break: break-all;
+}
+
+.latency-nums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.err-badge {
+  color: #b91c1c;
+  background: #fee2e2;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+}
+
+.waterfall-card {
+  background: #f8faff;
+  border: 1.5px solid #e2e8ff;
+  border-radius: 14px;
+  padding: 0.8rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.waterfall-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.waterfall-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+}
+
+.waterfall-spans {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.waterfall-span-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 130px) 1fr auto;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.82rem;
+}
+
+.span-label {
+  display: flex;
+  flex-direction: column;
+  font-weight: 700;
+  min-width: 0;
+}
+
+.span-label small {
+  font-weight: 500;
+  font-size: 0.72rem;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.span-ms {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #334155;
+}
+
+.session-line code {
+  word-break: break-all;
+}

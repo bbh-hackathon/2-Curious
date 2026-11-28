@@ -17,6 +17,7 @@
     "build": "npm run build -w shared && npm run build -w client && npm run build -w server",
     "start": "node --env-file-if-exists=.env server/dist/index.js",
     "deploy": "bash scripts/deploy-cloudrun.sh",
+    "deploy:env": "bash scripts/deploy-cloudrun.sh --env-only",
     "hooks:install": "git config --local core.hooksPath .githooks"
   },
   "devDependencies": {

@@ -2,7 +2,10 @@
 
 > **BIG BERLIN HACK (Nov 28–29, 2026)** · **Track:** F13 Espresso (`70% Creativity / 30% Solves a real problem`)
 
-**Curious Minds** is an open, zero-login, voice-and-camera web app for kids (ages 5–10). A child snaps a photo of anything around them—or a drawing they made on paper—and asks a question out loud. Within seconds, their curiosity turns into a **talking, clickable, animated HTML5 vector toy** backed by real facts.
+**Curious Minds** is an open, zero-login, mobile-first voice-and-camera web app for kids (ages 5–10). A child snaps a photo of anything around them—or a drawing they made on paper—and asks a question out loud. Within seconds, their curiosity turns into a **talking, clickable, animated HTML5 vector toy** backed by real facts.
+
+- **Live Cloud Run App (`europe-west3`):** https://curious-minds-544068092530.europe-west3.run.app
+- **Live Observability Dashboard:** https://curious-minds-544068092530.europe-west3.run.app/observability
 
 ---
 
@@ -10,33 +13,67 @@
 
 Kids never have to pick a mode—**Gemini Vision** classifies the captured image automatically:
 
-1. **Real-World X-Ray Mode** *(photos of everyday objects: bicycle, flower, coffee machine, sneaker, toaster, etc.)*
+1. **Real-World X-Ray Mode** *(photos of everyday objects: bicycle, sunflower, coffee machine, sneaker, toaster, etc.)*
    - Generates a labeled vector diagram via **F13 Espresso** (`labels: true`, `photo: true`).
    - Includes a **Magic X-Ray Slider** fading smoothly between Espresso's pixel-aligned photorealistic PNG and the labeled SVG diagram.
-   - Every SVG `<text>` label is tappable (triggers **Gradium TTS** explanations), paired with interactive animations, playful controls (e.g., *Sunlight* or *Pedal Speed* sliders), and a **Quiz Mode**.
+   - Every SVG `<text>` label is tappable (triggers **Gradium TTS** explanations), paired with interactive animations, playful controls, and a **Quiz Mode**.
 2. **Doodle-to-Alive Mode** *(photos of kids' paper drawings: rocket, dinosaur, robot, castle, etc.)*
    - Transforms the drawing into crisp vector art via **F13 Espresso**.
-   - **Gemini HTML5** brings it to life with animations, `<canvas>` particle effects (thruster flames, sparkles, rain), interactive action buttons (*"Launch!"*, *"Roar!"*, *"Dance!"*), and voice narration.
+   - **Gemini HTML5** brings it to life with animations, `<canvas>` particle effects, interactive action buttons, and voice narration.
 
-### Continuous Curiosity Loop
-- Tap any labeled part of the HTML5 stage to hear **Gradium TTS** explain it.
-- Ask follow-up voice questions over the same WebSocket (*"What does that red part do?"*, *"Make it faster!"*, *"Say the labels in German!"*).
-- Includes a **text input fallback** alongside voice so it works smoothly without a microphone.
+Built-in **demo sample photos** (**Bicycle**, **Sunflower**, **Rocket Doodle**, **Dino Doodle**) are included directly in the capture dock for instant testing on camera-less laptops or stage demos.
 
 ---
 
-## Architecture & Pipeline
+## Quick Start (Local Development)
 
-To eliminate dead air while F13 Espresso renders vector art, the server orchestrates a **parallel fan-out** with progressive WebSocket updates:
+Requires **Node.js 22+**.
 
-1. **Capture & Ask** — Photo bytes go to **Gemini Vision** immediately while mic PCM audio streams live to **Gradium EU ASR**.
-2. **Plan** — **Gemini Planner** merges vision context and transcript into a structured plan (`mode`, `espressoPrompt`, `labels`, `photo`, `language`, `tavilyQuery`, `voiceIntro`).
-3. **Parallel Fan-Out**
-   - **Gradium EU TTS** speaks `voiceIntro` with word-level timings for synced captions.
-   - **Tavily Search** (`fast` depth) streams *"Did you know?"* discovery cards live.
-   - **F13 Espresso** generates the labeled SVG and aligned X-Ray PNG, rendered immediately as a progressive preview.
-4. **Lossless HTML5 Hydration** — `svg-inspector` extracts a compact ~1–2 KB summary and stamps deterministic `data-cm-label` attributes onto `<text>` nodes. **Gemini HTML5** generates a self-contained HTML5 toy around `{{ESPRESSO_SVG}}`, and the server injects the full SVG + PNG in `<1ms` before rendering in a strictly sandboxed `<iframe>`.
-5. **Explore & Observe** — Part taps and follow-up voice queries route through **Gemini Follow-up** + **Gradium TTS**, while async span telemetry streams to **ClickHouse Cloud** (viewable at `/observability`).
+```bash
+# 1. Install all workspace dependencies (shared, server, client)
+npm ci
+
+# 2. Configure environment variables (never commit .env!)
+cp .env.example .env
+# Fill in ESPRESSO_API_KEY, GEMINI_API_KEY, TAVILY_API_KEY, GRADIUM_API_KEY, CLICKHOUSE_*
+
+# 3. Run typecheck and production build
+npm run typecheck
+npm run build
+
+# 4. Run local dev servers (Vite on :5173 proxying WS/API to Fastify on :8080)
+npm run dev
+```
+
+To run the production bundle locally:
+
+```bash
+npm run build
+npm start
+# Open http://localhost:8080 (and http://localhost:8080/observability)
+```
+
+---
+
+## Deploying to GCP Cloud Run (`europe-west3`)
+
+All non-secret project defaults (`berlinhack26ber-4307`, `europe-west3`, `curious-minds`) are built into `scripts/deploy-cloudrun.sh`.
+
+```bash
+# Authenticate gcloud with project access & ensure Docker Desktop is running
+gcloud auth login
+
+# Build linux/amd64 image, push to Artifact Registry, merge local .env, and deploy
+npm run deploy
+
+# Fast env-only sync without rebuilding the container
+npm run deploy:env
+
+# Optional: auto-deploy on every git commit via tracked .githooks/post-commit
+npm run hooks:install
+```
+
+*(To skip the post-commit deploy on a single commit, run `SKIP_CLOUDRUN_DEPLOY=1 git commit ...`.)*
 
 ---
 
@@ -48,8 +85,8 @@ To eliminate dead air while F13 Espresso renders vector art, the server orchestr
 | **Gradium (EU)** | Real-time WebSocket ASR (speech-to-text) and TTS with word-level caption timings |
 | **Google Gemini** | Per-stage configurable models (`Vision`, `Planner`, `HTML5`, `Follow-up`) via `@google/genai` |
 | **Tavily** | Fast web search powering live *"Did you know?"* cards and grounded facts |
-| **ClickHouse Cloud** | Async pipeline span telemetry (`pipeline_events`) + `/api/metrics` & `/observability` dashboard |
-| **Aikido** | Security hygiene: strict `<iframe sandbox="allow-scripts">`, CSP, DOMPurify SVG sanitization, Zod validation, non-root container |
+| **ClickHouse Cloud** | Async `pipeline_events` telemetry + `/api/metrics` & live `/observability` waterfall dashboard |
+| **Aikido Hygiene** | Strict `<iframe sandbox="allow-scripts">`, CSP, DOMPurify SVG sanitization, Zod validation, 0 `npm audit` vulns, non-root `node:22-slim` container |
 
 ---
 
@@ -65,23 +102,36 @@ Models can be tuned per pipeline stage via environment variables without code ch
 | `GEMINI_MODEL_HTML5` | Interactive HTML5 stage generation | `GEMINI_MODEL_DEFAULT` |
 | `GEMINI_MODEL_FOLLOWUP` | Kid-friendly tap & voice follow-ups | `GEMINI_MODEL_DEFAULT` |
 
+Every ClickHouse telemetry span logs the **exact resolved model string**, visible on `/observability`.
+
 ---
 
-## Planned Repository Structure
+## Repository Structure
 
 ```text
 2-Curious/
-├── AGENTS.md                   # Coding agent rules & stack invariants
+├── AGENTS.md                        # Coding agent rules, mobile UX & stack invariants
 ├── README.md
+├── Dockerfile                       # Multi-stage Node 22 slim, non-root, port 8080
+├── .env.example
+├── .githooks/post-commit            # Auto-builds & deploys to Cloud Run on commit
+├── scripts/deploy-cloudrun.sh       # Teammate-safe local Cloud Run deploy script
+├── .github/workflows/deploy.yml     # CI typecheck + build + Cloud Run deploy
 ├── doc/
-│   ├── spec/
-│   │   └── SPEC.md             # Full technical specification & Mermaid diagrams
-│   └── f13-espresso-api.pdf    # F13 Espresso API reference
-├── Dockerfile                  # Multi-stage Node 22 slim, non-root, port 8080
-├── .github/workflows/          # CI/CD deployment to GCP Cloud Run (europe-west3)
-├── shared/                     # Zod schemas & typed WebSocket protocol
-├── server/                     # Node 22 + Fastify + ws + partner clients
-└── client/                     # React + Vite + HTML5 stage & /observability UI
+│   ├── spec/SPEC.md                 # Full technical specification & Mermaid diagrams
+│   └── f13-espresso-api.pdf         # F13 Espresso API reference
+├── shared/src/protocol.ts           # Single source of truth for WS Zod schemas & metrics types
+├── server/src/
+│   ├── index.ts                     # Fastify + static SPA + /ws + /api/metrics + /api/health + /healthz
+│   ├── config.ts                    # Zod env validation + per-stage Gemini model resolver
+│   └── clients/clickhouse.ts        # Async ClickHouse telemetry + /api/metrics queries + fallback buffer
+└── client/src/
+    ├── App.tsx                      # Mobile-first exploration view + /observability toggle
+    ├── hooks/useWebSocket.ts        # Typed auto-reconnecting WS hook
+    └── components/
+        ├── CameraCapture.tsx        # Mobile camera upload + built-in sample demo photos
+        ├── StageViewer.tsx          # Sandboxed HTML5 iframe + DOMPurify SVG/X-Ray fallback
+        └── Observability.tsx        # Live ClickHouse p50/p95 latency charts & turn waterfalls
 ```
 
 ---
@@ -90,4 +140,4 @@ Models can be tuned per pipeline stage via environment variables without code ch
 
 - [`doc/spec/SPEC.md`](./doc/spec/SPEC.md) — Complete technical specification, architecture & sequence diagrams, WebSocket protocol, SVG inspector contract, Cloud Run deployment, and build milestones.
 - [`doc/f13-espresso-api.pdf`](./doc/f13-espresso-api.pdf) — F13 Espresso API documentation.
-- [`AGENTS.md`](./AGENTS.md) — Engineering guidelines, SDK rules, and security invariants for AI coding agents.
+- [`AGENTS.md`](./AGENTS.md) — Engineering guidelines, mobile-first UX rules, SDK rules, and security invariants.

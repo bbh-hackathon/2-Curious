@@ -7,10 +7,17 @@ import {
 import { useEffect, useState } from "react";
 import { GamifiedStage } from "./stage/GamifiedStage";
 
+const QUICK_PROMPTS = [
+  "How does a bicycle work?",
+  "Show me a labelled plant cell",
+  "How does a volcano erupt?",
+] as const;
+
 export interface StageViewerProps {
   html: string | null;
   rawSvg: string | null;
   photoBase64: string | null;
+  connected?: boolean;
   blueprint?: StageBlueprint | null;
   blueprintSource?: "gemini" | "fallback";
   blueprintModel?: string;
@@ -18,12 +25,14 @@ export interface StageViewerProps {
   liveStatusMessage?: string | null;
   liveBuddyMessage?: string | null;
   onStageMessage?: (message: StagePostMessage) => void;
+  onQuickPrompt?: (prompt: string) => void;
 }
 
 export function StageViewer({
   html,
   rawSvg,
   photoBase64,
+  connected = true,
   blueprint = null,
   blueprintSource,
   blueprintModel,
@@ -31,6 +40,7 @@ export function StageViewer({
   liveStatusMessage = null,
   liveBuddyMessage = null,
   onStageMessage,
+  onQuickPrompt,
 }: StageViewerProps) {
   const [preferHtmlIframe, setPreferHtmlIframe] = useState<boolean>(false);
 
@@ -71,10 +81,7 @@ export function StageViewer({
             >
               Gamified Stage
             </button>
-            <button
-              type="button"
-              onClick={() => setPreferHtmlIframe(true)}
-            >
+            <button type="button" onClick={() => setPreferHtmlIframe(true)}>
               Raw HTML5 Iframe
             </button>
           </div>
@@ -94,16 +101,13 @@ export function StageViewer({
     );
   }
 
-  // Legacy/Optional sandboxed HTML5 iframe renderer (strict sandbox="allow-scripts" only)
+  // Optional sandboxed HTML5 iframe renderer (strict sandbox="allow-scripts" only)
   if (html) {
     return (
       <div className="stage-frame-wrapper">
         {rawSvg ? (
           <div className="stage-renderer-toggle">
-            <button
-              type="button"
-              onClick={() => setPreferHtmlIframe(false)}
-            >
+            <button type="button" onClick={() => setPreferHtmlIframe(false)}>
               Gamified Stage
             </button>
             <button
@@ -128,12 +132,26 @@ export function StageViewer({
   return (
     <div className="stage-empty">
       <div className="stage-empty-badge">Stage Ready</div>
-      <h2>Snap a photo or test an F13 SVG sample!</h2>
+      <h2>Snap a photo or ask a curious question!</h2>
       <p>
-        Pick a sample F13 illustration on the left (or drop your own{" "}
-        <code>.svg</code> file) to preview the non-destructive gamified stage,
-        Magic X-Ray Flashlight, Story Tour, Mystery Quiz, and Trace Studio.
+        Your talking, clickable vector playground and Spy X-Ray Scanner will
+        appear right here.
       </p>
+      {onQuickPrompt ? (
+        <div className="quick-prompts">
+          {QUICK_PROMPTS.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              className="btn-3d btn-3d-white compact-btn"
+              disabled={!connected}
+              onClick={() => onQuickPrompt(prompt)}
+            >
+              {prompt}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
