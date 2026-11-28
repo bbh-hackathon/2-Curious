@@ -1,0 +1,13 @@
+.git
+.github
+.gitignore
+node_modules
+**/node_modules
+**/dist
+.env
+.env.*
+doc
+README.md
+AGENTS.md
+*.log
+.DS_Store
