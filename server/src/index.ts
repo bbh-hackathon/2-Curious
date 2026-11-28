@@ -34,6 +34,11 @@ import {
   simplifyEspressoPrompt,
   type VisionAnalysis,
 } from "./clients/gemini.js";
+import {
+  getGradiumTtsModelLabel,
+  isGradiumConfigured,
+  streamGradiumTts,
+} from "./clients/gradium.js";
 import { config, getActiveModels, getModelForStage } from "./config.js";
 import { getDevSampleById, getDevSamples } from "./dev-samples.js";
 import { generateStageBlueprint } from "./stage-blueprint.js";
@@ -47,6 +52,7 @@ interface ConnectionState {
   preferredLanguage: string;
   lastVision?: VisionAnalysis;
   lastSubject?: string;
+  activeTtsController?: AbortController;
   controllers: Set<AbortController>;
   timers: Set<ReturnType<typeof setTimeout>>;
 }
@@ -71,6 +77,11 @@ function rawDataToString(data: RawData): string {
 }
 
 function cleanupConnection(state: ConnectionState): void {
+  if (state.activeTtsController) {
+    state.activeTtsController.abort();
+    state.activeTtsController = undefined;
+  }
+
   for (const controller of state.controllers) {
     controller.abort();
   }
@@ -80,6 +91,145 @@ function cleanupConnection(state: ConnectionState): void {
     clearTimeout(timer);
   }
   state.timers.clear();
+}
+
+async function synthesizeSpeechForTurn(params: {
+  socket: WebSocket;
+  state: ConnectionState;
+  turnId: string;
+  text: string;
+  language: string;
+  mode: "xray" | "doodle" | "diagram" | "map";
+  log: FastifyInstance["log"];
+}): Promise<void> {
+  const { socket, state, turnId, text, language, mode, log } = params;
+
+  // Interrupt any currently streaming speech so Buddy immediately responds to the latest tap
+  if (state.activeTtsController) {
+    state.activeTtsController.abort();
+    state.activeTtsController = undefined;
+  }
+
+  if (!isGradiumConfigured()) {
+    recordPipelineEvent({
+      sessionId: state.sessionId,
+      turnId,
+      stage: "tts",
+      provider: "gradium",
+      model: getGradiumTtsModelLabel(),
+      mode,
+      language,
+      latencyMs: 1,
+      payloadBytes: 0,
+      status: "skipped",
+    });
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId,
+      stage: "tts",
+      state: "skipped",
+    });
+    sendFrame(socket, { type: "tts.done", turnId });
+    return;
+  }
+
+  const controller = trackController(state);
+  state.activeTtsController = controller;
+
+  try {
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId,
+      stage: "tts",
+      state: "running",
+    });
+
+    const result = await streamGradiumTts({
+      text,
+      language,
+      signal: controller.signal,
+      onAudioChunk: (chunk) => {
+        if (controller.signal.aborted) return;
+        sendFrame(socket, {
+          type: "tts.audio",
+          turnId,
+          seq: chunk.seq,
+          audioBase64: chunk.audioBase64,
+          format: chunk.format,
+        });
+      },
+      onWord: (word) => {
+        if (controller.signal.aborted) return;
+        sendFrame(socket, {
+          type: "tts.word",
+          turnId,
+          word: word.word,
+          startS: word.startS,
+          stopS: word.stopS,
+        });
+      },
+    });
+
+    if (controller.signal.aborted) {
+      return;
+    }
+
+    recordPipelineEvent({
+      sessionId: state.sessionId,
+      turnId,
+      stage: "tts",
+      provider: "gradium",
+      model: result.model,
+      mode,
+      language,
+      latencyMs: result.latencyMs,
+      payloadBytes: result.audioBytes,
+      status: "completed",
+    });
+
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId,
+      stage: "tts",
+      state: "completed",
+      latencyMs: result.latencyMs,
+    });
+
+    sendFrame(socket, { type: "tts.done", turnId });
+  } catch (err) {
+    if (controller.signal.aborted) {
+      return;
+    }
+    log.warn(
+      { err, sessionId: state.sessionId, turnId },
+      "Gradium TTS synthesis failed",
+    );
+    recordPipelineEvent({
+      sessionId: state.sessionId,
+      turnId,
+      stage: "tts",
+      provider: "gradium",
+      model: getGradiumTtsModelLabel(),
+      mode,
+      language,
+      latencyMs: 1,
+      payloadBytes: 0,
+      status: "failed",
+      errorCode: err instanceof Error ? err.name : "TTS_FAILED",
+    });
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId,
+      stage: "tts",
+      state: "failed",
+    });
+    sendFrame(socket, { type: "tts.done", turnId });
+  } finally {
+    if (state.activeTtsController === controller) {
+      state.activeTtsController = undefined;
+    }
+    releaseController(state, controller);
+  }
 }
 
 function trackController(state: ConnectionState): AbortController {
@@ -165,6 +315,17 @@ async function runPlanEspressoBlueprintPipeline(params: {
       espressoPrompt: plan.espressoPrompt,
       language: plan.language,
       voiceIntro: plan.voiceIntro,
+    });
+
+    // Fan-out Gradium TTS voice intro in parallel with F13 Espresso (zero dead air!)
+    void synthesizeSpeechForTurn({
+      socket,
+      state,
+      turnId,
+      text: plan.voiceIntro,
+      language: plan.language,
+      mode: plan.mode,
+      log,
     });
 
     // Step 2: Real F13 Espresso SVG (+ aligned X-Ray PNG when photo=true)
@@ -463,14 +624,43 @@ async function handlePartTap(
   message: Extract<ClientMessage, { type: "part.tap" }>,
   log: FastifyInstance["log"],
 ): Promise<void> {
+  const mode = state.lastVision?.mode ?? "xray";
+  const trimmedContext = message.context?.trim();
+
+  // When the stage already has a rich kid-friendly explanation (e.g. "Speak It!",
+  // hydrated hotspot tap, or Story Tour narration), stream Gradium TTS immediately
+  // for sub-second voice feedback instead of waiting several seconds for a rewrite.
+  if (trimmedContext && trimmedContext.length >= 10) {
+    const labelPrefix = trimmedContext
+      .toLowerCase()
+      .startsWith(message.label.toLowerCase())
+      ? ""
+      : `${message.label}! `;
+
+    await synthesizeSpeechForTurn({
+      socket,
+      state,
+      turnId: message.turnId,
+      text: `${labelPrefix}${trimmedContext}`,
+      language: state.preferredLanguage,
+      mode,
+      log,
+    });
+    return;
+  }
+
   if (!config.GEMINI_API_KEY) {
+    const fallbackText = trimmedContext
+      ? `${message.label}! ${trimmedContext}`
+      : `Let's explore ${message.label}!`;
+
     recordPipelineEvent({
       sessionId: state.sessionId,
       turnId: message.turnId,
       stage: "followup",
       provider: "gemini",
       model: getModelForStage("followup"),
-      mode: state.lastVision?.mode ?? "xray",
+      mode,
       language: state.preferredLanguage,
       latencyMs: 1,
       payloadBytes: Buffer.byteLength(message.label, "utf8"),
@@ -483,7 +673,15 @@ async function handlePartTap(
       state: "completed",
       latencyMs: 1,
     });
-    sendFrame(socket, { type: "tts.done", turnId: message.turnId });
+    await synthesizeSpeechForTurn({
+      socket,
+      state,
+      turnId: message.turnId,
+      text: fallbackText,
+      language: state.preferredLanguage,
+      mode,
+      log,
+    });
     return;
   }
 
@@ -510,7 +708,7 @@ async function handlePartTap(
       stage: "followup",
       provider: "gemini",
       model: followup.model,
-      mode: state.lastVision?.mode ?? "xray",
+      mode,
       language: state.preferredLanguage,
       latencyMs: followup.latencyMs,
       payloadBytes: Buffer.byteLength(followup.text, "utf8"),
@@ -528,22 +726,32 @@ async function handlePartTap(
     sendFrame(socket, {
       type: "plan.ready",
       turnId: message.turnId,
-      mode: state.lastVision?.mode ?? "xray",
+      mode,
       espressoPrompt: message.label,
       language: state.preferredLanguage,
       voiceIntro: followup.text,
     });
 
-    sendFrame(socket, {
-      type: "tts.done",
+    releaseController(state, controller);
+
+    await synthesizeSpeechForTurn({
+      socket,
+      state,
       turnId: message.turnId,
+      text: followup.text,
+      language: state.preferredLanguage,
+      mode,
+      log,
     });
   } catch (err) {
+    releaseController(state, controller);
     if (!controller.signal.aborted) {
       log.warn({ err, label: message.label }, "Follow-up failed");
+      sendFrame(socket, {
+        type: "tts.done",
+        turnId: message.turnId,
+      });
     }
-  } finally {
-    releaseController(state, controller);
   }
 }
 

@@ -32,6 +32,7 @@ import {
 } from "./components/CameraCapture";
 import { Observability } from "./components/Observability";
 import { StageViewer } from "./components/StageViewer";
+import { useAudioPlayer } from "./hooks/useAudioPlayer";
 import { useWebSocket } from "./hooks/useWebSocket";
 
 type ViewMode = "explore" | "observability";
@@ -71,6 +72,8 @@ function describeStageProgress(stage: string, state: string): string | null {
       return "✨ Gemini is crafting your mini-games, quiz & superpowers...";
     case "followup":
       return "💬 Buddy is thinking of a fun answer...";
+    case "tts":
+      return null;
     default:
       return `Working on ${stage}...`;
   }
@@ -105,72 +108,96 @@ export function App() {
   );
   const [customMode, setCustomMode] = useState<ExperienceMode>("xray");
   const [cards, setCards] = useState<DidYouKnowCard[]>([]);
+  const [muted, setMuted] = useState<boolean>(false);
 
   const didAutoLoadSampleRef = useRef<boolean>(false);
 
-  const handleServerMessage = useCallback((msg: ServerMessage) => {
-    switch (msg.type) {
-      case "session.ready":
-        setStageLog((prev) => [
-          `Connected (session ${msg.sessionId.slice(0, 8)}, ${msg.models.html5})`,
-          ...prev.slice(0, 9),
-        ]);
-        break;
-      case "stage.status": {
-        setStageLog((prev) => [
-          `${msg.stage}: ${msg.state}${msg.latencyMs !== undefined ? ` (${msg.latencyMs}ms)` : ""}`,
-          ...prev.slice(0, 9),
-        ]);
-        const progressText = describeStageProgress(msg.stage, msg.state);
-        if (progressText) {
-          setLiveStatusMessage(progressText);
-        } else if (
-          msg.stage === "blueprint" ||
-          msg.stage === "followup" ||
-          msg.state === "failed"
-        ) {
-          setLiveStatusMessage(null);
+  const {
+    isSpeaking,
+    unlock: unlockAudio,
+    prepareTurn: prepareSpeechTurn,
+    enqueueChunk: enqueueSpeechChunk,
+    markTurnDone: markSpeechTurnDone,
+  } = useAudioPlayer({ muted });
+
+  const handleServerMessage = useCallback(
+    (msg: ServerMessage) => {
+      switch (msg.type) {
+        case "session.ready":
+          setStageLog((prev) => [
+            `Connected (session ${msg.sessionId.slice(0, 8)}, ${msg.models.html5})`,
+            ...prev.slice(0, 9),
+          ]);
+          break;
+        case "stage.status": {
+          setStageLog((prev) => [
+            `${msg.stage}: ${msg.state}${msg.latencyMs !== undefined ? ` (${msg.latencyMs}ms)` : ""}`,
+            ...prev.slice(0, 9),
+          ]);
+          const progressText = describeStageProgress(msg.stage, msg.state);
+          if (progressText) {
+            setLiveStatusMessage(progressText);
+          } else if (
+            msg.stage === "blueprint" ||
+            msg.stage === "followup" ||
+            msg.state === "failed"
+          ) {
+            setLiveStatusMessage(null);
+          }
+          break;
         }
-        break;
+        case "vision.ready":
+          setBuddyMessage(`Ooh! I spotted ${msg.subject}! ${msg.summary}`);
+          break;
+        case "plan.ready":
+          setBuddyMessage(msg.voiceIntro);
+          prepareSpeechTurn(msg.turnId, msg.voiceIntro);
+          break;
+        case "tts.audio":
+          enqueueSpeechChunk({
+            turnId: msg.turnId,
+            seq: msg.seq,
+            audioBase64: msg.audioBase64,
+            format: msg.format,
+          });
+          break;
+        case "tts.done":
+          markSpeechTurnDone(msg.turnId);
+          break;
+        case "tavily.facts":
+          setCards(msg.cards);
+          break;
+        case "svg.raw":
+          setActiveSampleId(null);
+          setRawSvg(msg.svg);
+          setPhotoBase64(msg.photoBase64 ?? null);
+          setStageHtml(null);
+          setBlueprint(null);
+          setIsHydrating(true);
+          break;
+        case "stage.blueprint":
+          setBlueprint(msg.blueprint);
+          setBlueprintSource(msg.source);
+          setBlueprintModel(msg.model);
+          setIsHydrating(false);
+          setLiveStatusMessage(null);
+          break;
+        case "html5.ready":
+          setStageHtml(msg.html);
+          setIsHydrating(false);
+          setLiveStatusMessage(null);
+          break;
+        case "error":
+          setBuddyMessage(msg.message);
+          setIsHydrating(false);
+          setLiveStatusMessage(null);
+          break;
+        default:
+          break;
       }
-      case "vision.ready":
-        setBuddyMessage(`Ooh! I spotted ${msg.subject}! ${msg.summary}`);
-        break;
-      case "plan.ready":
-        setBuddyMessage(msg.voiceIntro);
-        break;
-      case "tavily.facts":
-        setCards(msg.cards);
-        break;
-      case "svg.raw":
-        setActiveSampleId(null);
-        setRawSvg(msg.svg);
-        setPhotoBase64(msg.photoBase64 ?? null);
-        setStageHtml(null);
-        setBlueprint(null);
-        setIsHydrating(true);
-        break;
-      case "stage.blueprint":
-        setBlueprint(msg.blueprint);
-        setBlueprintSource(msg.source);
-        setBlueprintModel(msg.model);
-        setIsHydrating(false);
-        setLiveStatusMessage(null);
-        break;
-      case "html5.ready":
-        setStageHtml(msg.html);
-        setIsHydrating(false);
-        setLiveStatusMessage(null);
-        break;
-      case "error":
-        setBuddyMessage(msg.message);
-        setIsHydrating(false);
-        setLiveStatusMessage(null);
-        break;
-      default:
-        break;
-    }
-  }, []);
+    },
+    [enqueueSpeechChunk, markSpeechTurnDone, prepareSpeechTurn],
+  );
 
   const { connectionState, sessionId, models, lastError, send } = useWebSocket({
     preferredLanguage: "en",
@@ -344,6 +371,7 @@ export function App() {
       const trimmed = rawPrompt.trim();
       if (!trimmed) return false;
 
+      unlockAudio();
       setLiveStatusMessage("🧠 Planning your interactive toy with Gemini...");
       setBuddyMessage(`Ooh, great question! "${trimmed}" — let's build your toy!`);
       return send({
@@ -353,7 +381,7 @@ export function App() {
         language: "en",
       });
     },
-    [send],
+    [send, unlockAudio],
   );
 
   const handleSubmitQuestion = (event: FormEvent<HTMLFormElement>): void => {
@@ -365,6 +393,7 @@ export function App() {
 
   const handlePhotoCapture = useCallback(
     (payload: CapturedPhotoPayload) => {
+      unlockAudio();
       const turnId = createTurnId();
       setPreviewUrl(payload.dataUrl);
       setLiveStatusMessage("👀 Looking closely at your photo with Gemini Vision...");
@@ -376,20 +405,22 @@ export function App() {
         imageBase64: payload.base64,
       });
     },
-    [send],
+    [send, unlockAudio],
   );
 
   const handleStageMessage = useCallback(
     (message: StagePostMessage) => {
       if (message.type === "speak") {
-        setBuddyMessage(
-          message.text
-            ? `${message.label}: ${message.text}`
-            : `Let's explore ${message.label}!`,
-        );
+        unlockAudio();
+        const turnId = createTurnId();
+        const spokenText = message.text
+          ? `${message.label}: ${message.text}`
+          : `Let's explore ${message.label}!`;
+        setBuddyMessage(spokenText);
+        prepareSpeechTurn(turnId, spokenText);
         send({
           type: "part.tap",
-          turnId: createTurnId(),
+          turnId,
           label: message.label,
           context: message.text,
         });
@@ -399,7 +430,7 @@ export function App() {
         );
       }
     },
-    [send],
+    [prepareSpeechTurn, send, unlockAudio],
   );
 
   return (
@@ -596,6 +627,9 @@ export function App() {
               isHydrating={isHydrating}
               liveStatusMessage={liveStatusMessage}
               liveBuddyMessage={buddyMessage}
+              muted={muted}
+              isSpeaking={isSpeaking}
+              onToggleMute={() => setMuted((m) => !m)}
               onStageMessage={handleStageMessage}
               onQuickPrompt={(prompt) => {
                 submitPrompt(prompt);

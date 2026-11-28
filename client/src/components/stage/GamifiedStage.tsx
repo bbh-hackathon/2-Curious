@@ -76,6 +76,9 @@ export interface GamifiedStageProps {
   isHydrating?: boolean;
   liveStatusMessage?: string | null;
   liveBuddyMessage?: string | null;
+  muted?: boolean;
+  isSpeaking?: boolean;
+  onToggleMute?: () => void;
   onStageMessage?: (message: StagePostMessage) => void;
 }
 
@@ -123,6 +126,9 @@ export function GamifiedStage({
   isHydrating = false,
   liveStatusMessage = null,
   liveBuddyMessage = null,
+  muted: controlledMuted,
+  isSpeaking = false,
+  onToggleMute,
   onStageMessage,
 }: GamifiedStageProps) {
   const hasPhoto = Boolean(photoBase64);
@@ -140,7 +146,15 @@ export function GamifiedStage({
     return "explore";
   });
 
-  const [muted, setMuted] = useState<boolean>(false);
+  const [localMuted, setLocalMuted] = useState<boolean>(false);
+  const muted = controlledMuted ?? localMuted;
+  const handleToggleMute = useCallback((): void => {
+    if (onToggleMute) {
+      onToggleMute();
+    } else {
+      setLocalMuted((m) => !m);
+    }
+  }, [onToggleMute]);
   const [passport, setPassport] = useState<ExplorerPassportData>(() =>
     loadPassport(),
   );
@@ -810,6 +824,7 @@ export function GamifiedStage({
           mood={buddyMood}
           message={buddyLine}
           accentColor={accentColor}
+          isSpeaking={isSpeaking}
         />
 
         <div className="arcade-hud-right">
@@ -844,9 +859,9 @@ export function GamifiedStage({
           <button
             type="button"
             className="btn-3d btn-3d-white icon-only"
-            onClick={() => setMuted((m) => !m)}
-            title={muted ? "Unmute game sounds" : "Mute game sounds"}
-            aria-label={muted ? "Unmute game sounds" : "Mute game sounds"}
+            onClick={handleToggleMute}
+            title={muted ? "Unmute voice & sounds" : "Mute voice & sounds"}
+            aria-label={muted ? "Unmute voice & sounds" : "Mute voice & sounds"}
           >
             {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
           </button>

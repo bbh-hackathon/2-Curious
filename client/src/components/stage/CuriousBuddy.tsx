@@ -12,6 +12,7 @@ export interface CuriousBuddyProps {
   mood: BuddyMood;
   message: string;
   accentColor: string;
+  isSpeaking?: boolean;
 }
 
 /**
@@ -22,24 +23,30 @@ export function CuriousBuddy({
   mood,
   message,
   accentColor,
+  isSpeaking = false,
 }: CuriousBuddyProps) {
+  const effectiveMood: BuddyMood =
+    isSpeaking && mood === "idle" ? "excited" : mood;
+
   const bodyMotion =
-    mood === "celebrating"
+    effectiveMood === "celebrating"
       ? { y: [0, -10, 0, -8, 0], rotate: [0, -8, 8, -5, 0], scale: [1, 1.08, 1] }
-      : mood === "excited"
+      : effectiveMood === "excited"
         ? { y: [0, -7, 0], scale: [1, 1.06, 1] }
-        : mood === "scanning"
+        : effectiveMood === "scanning"
           ? { rotate: [-4, 4, -4], y: [0, -3, 0] }
           : { y: [0, -4, 0] };
 
   const mouthPath =
-    mood === "celebrating" || mood === "excited"
-      ? "M 38 62 Q 50 76 62 62 Z"
-      : mood === "thinking"
-        ? "M 42 66 Q 50 62 58 66"
-        : mood === "scanning"
-          ? "M 44 65 A 6 4 0 1 0 56 65 A 6 4 0 1 0 44 65"
-          : "M 39 62 Q 50 72 61 62";
+    isSpeaking
+      ? "M 38 61 Q 50 75 62 61 Z"
+      : effectiveMood === "celebrating" || effectiveMood === "excited"
+        ? "M 38 62 Q 50 76 62 62 Z"
+        : effectiveMood === "thinking"
+          ? "M 42 66 Q 50 62 58 66"
+          : effectiveMood === "scanning"
+            ? "M 44 65 A 6 4 0 1 0 56 65 A 6 4 0 1 0 44 65"
+            : "M 39 62 Q 50 72 61 62";
 
   return (
     <div className="buddy-mascot-bar">
@@ -47,8 +54,11 @@ export function CuriousBuddy({
         className="buddy-avatar-wrap"
         animate={bodyMotion}
         transition={{
-          duration: mood === "idle" ? 2.4 : 0.7,
-          repeat: mood === "idle" || mood === "scanning" ? Infinity : 1,
+          duration: isSpeaking ? 0.45 : effectiveMood === "idle" ? 2.4 : 0.7,
+          repeat:
+            isSpeaking || effectiveMood === "idle" || effectiveMood === "scanning"
+              ? Infinity
+              : 1,
           ease: "easeInOut",
         }}
         aria-hidden="true"
@@ -134,7 +144,13 @@ export function CuriousBuddy({
           {/* Mouth */}
           <path
             d={mouthPath}
-            fill={mood === "celebrating" || mood === "excited" ? "#fb7185" : "none"}
+            fill={
+              isSpeaking ||
+              effectiveMood === "celebrating" ||
+              effectiveMood === "excited"
+                ? "#fb7185"
+                : "none"
+            }
             stroke="#1e1b4b"
             strokeWidth="3.2"
             strokeLinecap="round"
@@ -150,7 +166,9 @@ export function CuriousBuddy({
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ type: "spring", stiffness: 420, damping: 28 }}
       >
-        <span className="buddy-name-tag">CURIOUS BUDDY</span>
+        <span className="buddy-name-tag">
+          {isSpeaking ? "CURIOUS BUDDY · 🔊 SPEAKING" : "CURIOUS BUDDY"}
+        </span>
         <p>{message}</p>
       </motion.div>
     </div>

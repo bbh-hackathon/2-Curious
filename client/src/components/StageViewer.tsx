@@ -24,6 +24,9 @@ export interface StageViewerProps {
   isHydrating?: boolean;
   liveStatusMessage?: string | null;
   liveBuddyMessage?: string | null;
+  muted?: boolean;
+  isSpeaking?: boolean;
+  onToggleMute?: () => void;
   onStageMessage?: (message: StagePostMessage) => void;
   onQuickPrompt?: (prompt: string) => void;
 }
@@ -39,6 +42,9 @@ export function StageViewer({
   isHydrating = false,
   liveStatusMessage = null,
   liveBuddyMessage = null,
+  muted,
+  isSpeaking = false,
+  onToggleMute,
   onStageMessage,
   onQuickPrompt,
 }: StageViewerProps) {
@@ -95,6 +101,9 @@ export function StageViewer({
           isHydrating={isHydrating}
           liveStatusMessage={liveStatusMessage}
           liveBuddyMessage={liveBuddyMessage}
+          muted={muted}
+          isSpeaking={isSpeaking}
+          onToggleMute={onToggleMute}
           onStageMessage={onStageMessage}
         />
       </div>
