@@ -2506,3 +2506,49 @@ body {
 .session-line code {
   word-break: break-all;
 }
+
+/* ============================================================================
+   Walkie-Talkie Mic Button (Gradium EU Live ASR)
+   ============================================================================ */
+
+.mic-talk-btn {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 0.9rem;
+  flex-shrink: 0;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  gap: 0.4rem;
+}
+
+.mic-talk-btn.is-recording {
+  background: linear-gradient(180deg, #ff5978 0%, #e11d48 100%);
+  color: #ffffff;
+  border-color: #1e1b4b;
+  box-shadow:
+    0 4px 0 #881337,
+    0 0 0 calc(4px + var(--mic-level, 0) * 10px) rgba(244, 63, 94, 0.28);
+  animation: mic-pulse 1.15s ease-in-out infinite;
+}
+
+@keyframes mic-pulse {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.1);
+  }
+}
+
+@media (max-width: 640px) {
+  .mic-talk-btn {
+    padding: 0 0.72rem;
+  }
+
+  .mic-talk-btn span {
+    display: none;
+  }
+}

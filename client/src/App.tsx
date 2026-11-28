@@ -13,7 +13,9 @@ import {
   Activity,
   FolderUp,
   ImagePlus,
+  Mic,
   Sparkles,
+  Square,
   Wand2,
   X,
 } from "lucide-react";
@@ -33,6 +35,7 @@ import {
 import { Observability } from "./components/Observability";
 import { StageViewer } from "./components/StageViewer";
 import { useAudioPlayer } from "./hooks/useAudioPlayer";
+import { useMicStream } from "./hooks/useMicStream";
 import { useWebSocket } from "./hooks/useWebSocket";
 
 type ViewMode = "explore" | "observability";
@@ -72,6 +75,10 @@ function describeStageProgress(stage: string, state: string): string | null {
       return "✨ Gemini is crafting your mini-games, quiz & superpowers...";
     case "followup":
       return "💬 Buddy is thinking of a fun answer...";
+    case "asr":
+      return state === "running"
+        ? "🎙️ Finishing your voice question..."
+        : null;
     case "tts":
       return null;
     default:
@@ -109,8 +116,10 @@ export function App() {
   const [customMode, setCustomMode] = useState<ExperienceMode>("xray");
   const [cards, setCards] = useState<DidYouKnowCard[]>([]);
   const [muted, setMuted] = useState<boolean>(false);
+  const [liveTranscript, setLiveTranscript] = useState<string>("");
 
   const didAutoLoadSampleRef = useRef<boolean>(false);
+  const micPointerDownAtRef = useRef<number | null>(null);
 
   const {
     isSpeaking,
@@ -118,6 +127,7 @@ export function App() {
     prepareTurn: prepareSpeechTurn,
     enqueueChunk: enqueueSpeechChunk,
     markTurnDone: markSpeechTurnDone,
+    stop: stopSpeech,
   } = useAudioPlayer({ muted });
 
   const handleServerMessage = useCallback(
@@ -140,12 +150,28 @@ export function App() {
           } else if (
             msg.stage === "blueprint" ||
             msg.stage === "followup" ||
+            (msg.stage === "asr" &&
+              (msg.state === "completed" || msg.state === "skipped")) ||
             msg.state === "failed"
           ) {
             setLiveStatusMessage(null);
           }
           break;
         }
+        case "asr.partial":
+          setLiveTranscript(msg.text);
+          if (msg.text.trim()) {
+            setBuddyMessage(`🎙️ "${msg.text}..."`);
+          }
+          break;
+        case "asr.final":
+          setLiveTranscript("");
+          if (msg.text.trim()) {
+            setBuddyMessage(
+              `Ooh, great question! "${msg.text}" — let's build your toy!`,
+            );
+          }
+          break;
         case "vision.ready":
           setBuddyMessage(`Ooh! I spotted ${msg.subject}! ${msg.summary}`);
           break;
@@ -203,6 +229,81 @@ export function App() {
     preferredLanguage: "en",
     onMessage: handleServerMessage,
   });
+
+  const {
+    isRecording,
+    isSupported: isMicSupported,
+    audioLevel,
+    startRecording,
+    stopRecording,
+  } = useMicStream({
+    onStart: (turnId, sampleRate, mimeType) => {
+      stopSpeech();
+      setLiveTranscript("");
+      setBuddyMessage("🎙️ Listening! Ask me anything...");
+      send({
+        type: "audio.start",
+        turnId,
+        sampleRate,
+        mimeType,
+      });
+    },
+    onChunk: (turnId, audioBase64) => {
+      send({
+        type: "audio.chunk",
+        turnId,
+        audioBase64,
+      });
+    },
+    onEnd: (turnId) => {
+      send({
+        type: "audio.end",
+        turnId,
+      });
+    },
+    onError: (message) => {
+      setLiveTranscript("");
+      setBuddyMessage(message);
+    },
+  });
+
+  const micDisabled =
+    !isMicSupported ||
+    connectionState !== "connected" ||
+    (Boolean(liveStatusMessage) && !isRecording);
+
+  const handleMicPointerDown = (): void => {
+    if (micDisabled) return;
+    unlockAudio();
+    if (isRecording) {
+      micPointerDownAtRef.current = -1;
+      return;
+    }
+    micPointerDownAtRef.current = Date.now();
+    void startRecording(createTurnId());
+  };
+
+  const handleMicPointerUp = (): void => {
+    const downAt = micPointerDownAtRef.current;
+    micPointerDownAtRef.current = null;
+    if (downAt === null) return;
+    if (downAt === -1) {
+      stopRecording();
+      return;
+    }
+    // Hold-to-talk (> 350ms): release sends immediately. Quick tap stays recording until tapped again.
+    if (Date.now() - downAt >= 350) {
+      stopRecording();
+    }
+  };
+
+  const handleMicPointerCancel = (): void => {
+    const downAt = micPointerDownAtRef.current;
+    micPointerDownAtRef.current = null;
+    if (downAt !== null && downAt > 0 && Date.now() - downAt >= 350) {
+      stopRecording();
+    }
+  };
 
   useEffect(() => {
     const nextPath = view === "observability" ? "/observability" : "/";
@@ -562,14 +663,63 @@ export function App() {
               ) : null}
 
               <form className="ask-dock-form" onSubmit={handleSubmitQuestion}>
+                {isMicSupported ? (
+                  <button
+                    type="button"
+                    className={`btn-3d mic-talk-btn ${isRecording ? "is-recording" : "btn-3d-indigo"}`}
+                    style={
+                      isRecording
+                        ? ({
+                            "--mic-level": audioLevel.toFixed(2),
+                          } as React.CSSProperties)
+                        : undefined
+                    }
+                    disabled={micDisabled}
+                    onPointerDown={handleMicPointerDown}
+                    onPointerUp={handleMicPointerUp}
+                    onPointerCancel={handleMicPointerCancel}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        if (micDisabled) return;
+                        unlockAudio();
+                        if (isRecording) {
+                          stopRecording();
+                        } else {
+                          void startRecording(createTurnId());
+                        }
+                      }
+                    }}
+                    title={
+                      isRecording
+                        ? "Tap to finish & send your voice question"
+                        : "Hold or tap to ask Buddy out loud!"
+                    }
+                    aria-label={
+                      isRecording
+                        ? "Stop recording and send question"
+                        : "Hold or tap to ask Buddy out loud"
+                    }
+                    aria-pressed={isRecording}
+                  >
+                    {isRecording ? <Square size={15} /> : <Mic size={18} />}
+                    <span>{isRecording ? "Done" : "Talk"}</span>
+                  </button>
+                ) : null}
+
                 <input
                   type="text"
-                  value={question}
+                  value={isRecording && liveTranscript ? liveTranscript : question}
                   maxLength={MAX_TEXT_LENGTH}
                   enterKeyHint="send"
                   autoComplete="off"
+                  readOnly={isRecording}
                   onChange={(event) => setQuestion(event.target.value)}
-                  placeholder='Ask anything to draw live! e.g. "How does a volcano work?" or "Show me a guitar"'
+                  placeholder={
+                    isRecording
+                      ? "🎙️ Listening... speak your question!"
+                      : 'Ask anything to draw live! e.g. "How does a volcano work?" or "Show me a guitar"'
+                  }
                   aria-label="Ask Buddy a question"
                 />
                 <button
@@ -577,6 +727,7 @@ export function App() {
                   className="btn-3d btn-3d-coral create-submit-btn"
                   disabled={
                     connectionState !== "connected" ||
+                    isRecording ||
                     Boolean(liveStatusMessage) ||
                     !question.trim()
                   }

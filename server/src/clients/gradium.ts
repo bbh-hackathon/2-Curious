@@ -3,7 +3,29 @@ import { z } from "zod";
 import { config } from "../config.js";
 
 const DEFAULT_TTS_TIMEOUT_MS = 25_000;
+const DEFAULT_ASR_FINISH_TIMEOUT_MS = 8_000;
 const MAX_TTS_TEXT_LENGTH = 700;
+const ASR_TARGET_SAMPLE_RATE = 24_000;
+const ASR_DEFAULT_FRAME_SIZE = 1_920;
+
+const SUPPORTED_ASR_LANGUAGES = new Set([
+  "en",
+  "fr",
+  "de",
+  "es",
+  "pt",
+  "ar",
+  "hi",
+  "ko",
+  "ja",
+  "pl",
+  "sv",
+  "fi",
+  "no",
+  "it",
+  "nl",
+  "any",
+]);
 
 /**
  * Verified Gradium EU/US catalog voice IDs selected for warm, upbeat kid-friendly narration.
@@ -95,6 +117,10 @@ export function getGradiumTtsModelLabel(): string {
   return `gradium-${config.GRADIUM_REGION}-tts`;
 }
 
+export function getGradiumAsrModelLabel(): string {
+  return `gradium-${config.GRADIUM_REGION}-asr`;
+}
+
 export function resolveGradiumVoiceId(language?: string): string {
   if (config.GRADIUM_VOICE_ID) {
     return config.GRADIUM_VOICE_ID;
@@ -122,6 +148,410 @@ export function sanitizeTextForSpeech(rawText: string): string {
 
 function getTtsEndpointUrl(): string {
   return `wss://${config.GRADIUM_REGION}.api.gradium.ai/api/speech/tts`;
+}
+
+function getAsrEndpointUrl(): string {
+  return `wss://${config.GRADIUM_REGION}.api.gradium.ai/api/speech/asr`;
+}
+
+function resolveAsrLanguage(language?: string): string {
+  const base = (language ?? "en").toLowerCase().split("-")[0] ?? "en";
+  return SUPPORTED_ASR_LANGUAGES.has(base) ? base : "any";
+}
+
+function resamplePcm16Le(
+  input: Buffer,
+  fromRate: number,
+  toRate: number,
+): Buffer {
+  if (fromRate === toRate || input.byteLength < 4) {
+    return input;
+  }
+  const inSamples = Math.floor(input.byteLength / 2);
+  const ratio = fromRate / toRate;
+  const outSamples = Math.max(1, Math.floor(inSamples / ratio));
+  const out = Buffer.allocUnsafe(outSamples * 2);
+
+  for (let i = 0; i < outSamples; i += 1) {
+    const srcPos = i * ratio;
+    const idx = Math.floor(srcPos);
+    const frac = srcPos - idx;
+    const s0 = input.readInt16LE(Math.min(idx, inSamples - 1) * 2);
+    const s1 = input.readInt16LE(Math.min(idx + 1, inSamples - 1) * 2);
+    const sample = Math.max(
+      -32768,
+      Math.min(32767, Math.round(s0 + (s1 - s0) * frac)),
+    );
+    out.writeInt16LE(sample, i * 2);
+  }
+  return out;
+}
+
+export interface GradiumAsrResult {
+  transcript: string;
+  model: string;
+  latencyMs: number;
+  audioBytes: number;
+}
+
+export interface GradiumAsrSession {
+  pushAudioBase64: (audioBase64: string) => void;
+  end: () => Promise<GradiumAsrResult>;
+  abort: () => void;
+}
+
+export interface GradiumAsrOptions {
+  language?: string;
+  inputSampleRate?: number;
+  signal?: AbortSignal;
+  onPartial: (transcript: string) => void;
+  onError?: (err: Error) => void;
+}
+
+const GradiumAsrReadySchema = z.object({
+  type: z.literal("ready"),
+  model_name: z.string().optional(),
+  sample_rate: z.number().int().positive().optional(),
+  frame_size: z.number().int().positive().optional(),
+});
+
+const GradiumAsrTextSchema = z.object({
+  type: z.literal("text"),
+  text: z.string(),
+  start_s: z.number().nonnegative().optional(),
+});
+
+const GradiumAsrEndTextSchema = z.object({
+  type: z.literal("end_text"),
+  stop_s: z.number().nonnegative().optional(),
+});
+
+const GradiumAsrStepSchema = z.object({
+  type: z.literal("step"),
+});
+
+const GradiumAsrEndStreamSchema = z.object({
+  type: z.literal("end_of_stream"),
+});
+
+const GradiumAsrErrorSchema = z.object({
+  type: z.literal("error"),
+  message: z.string().optional(),
+  code: z.union([z.string(), z.number()]).optional(),
+});
+
+const GradiumAsrMessageSchema = z.discriminatedUnion("type", [
+  GradiumAsrReadySchema,
+  GradiumAsrTextSchema,
+  GradiumAsrEndTextSchema,
+  GradiumAsrStepSchema,
+  GradiumAsrEndStreamSchema,
+  GradiumAsrErrorSchema,
+]);
+
+export function createGradiumAsrSession(
+  options: GradiumAsrOptions,
+): GradiumAsrSession {
+  const apiKey = config.GRADIUM_API_KEY;
+  if (!apiKey) {
+    throw new Error("GRADIUM_API_KEY is not configured.");
+  }
+
+  const startedAt = Date.now();
+  const inputSampleRate = options.inputSampleRate ?? ASR_TARGET_SAMPLE_RATE;
+  const language = resolveAsrLanguage(options.language);
+  const endpointUrl = getAsrEndpointUrl();
+
+  let targetSampleRate = ASR_TARGET_SAMPLE_RATE;
+  let frameBytes = ASR_DEFAULT_FRAME_SIZE * 2;
+  let resolvedModel = getGradiumAsrModelLabel();
+  let isReady = false;
+  let endRequested = false;
+  let endStreamSent = false;
+  let aborted = false;
+  let settled = false;
+  let audioBytes = 0;
+
+  let pendingPcm: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+  const words: string[] = [];
+
+  let finishTimer: ReturnType<typeof setTimeout> | null = null;
+  let resolveEnd: ((result: GradiumAsrResult) => void) | null = null;
+  let rejectEnd: ((err: Error) => void) | null = null;
+  let terminalError: Error | null = null;
+
+  const ws = new WebSocket(endpointUrl, {
+    headers: {
+      "x-api-key": apiKey,
+    },
+    handshakeTimeout: 10_000,
+  });
+
+  const getCurrentTranscript = (): string =>
+    words
+      .join(" ")
+      .replace(/\s+([.,!?;:])/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const cleanup = (): void => {
+    if (finishTimer) {
+      clearTimeout(finishTimer);
+      finishTimer = null;
+    }
+    if (options.signal) {
+      options.signal.removeEventListener("abort", onAbort);
+    }
+  };
+
+  const safeCloseWs = (terminate = false): void => {
+    try {
+      if (terminate || ws.readyState === WebSocket.CONNECTING) {
+        ws.terminate();
+      } else if (ws.readyState === WebSocket.OPEN) {
+        ws.close(1000, "done");
+      }
+    } catch {
+      // Ignore close errors
+    }
+  };
+
+  const finishSuccess = (): void => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    safeCloseWs(false);
+    const result: GradiumAsrResult = {
+      transcript: getCurrentTranscript(),
+      model: resolvedModel,
+      latencyMs: Math.max(1, Date.now() - startedAt),
+      audioBytes,
+    };
+    resolveEnd?.(result);
+  };
+
+  const finishError = (err: Error): void => {
+    if (settled) return;
+    settled = true;
+    terminalError = err;
+    cleanup();
+    safeCloseWs(true);
+    if (rejectEnd) {
+      rejectEnd(err);
+    } else if (!aborted) {
+      options.onError?.(err);
+    }
+  };
+
+  const flushFrames = (flushRemainder: boolean): void => {
+    if (!isReady || ws.readyState !== WebSocket.OPEN || endStreamSent) {
+      return;
+    }
+
+    while (pendingPcm.byteLength >= frameBytes) {
+      const frame = pendingPcm.subarray(0, frameBytes);
+      pendingPcm = pendingPcm.subarray(frameBytes);
+      ws.send(
+        JSON.stringify({
+          type: "audio",
+          audio: frame.toString("base64"),
+        }),
+      );
+    }
+
+    if (flushRemainder) {
+      if (pendingPcm.byteLength > 0) {
+        const padded = Buffer.alloc(frameBytes);
+        pendingPcm.copy(padded);
+        pendingPcm = Buffer.alloc(0);
+        ws.send(
+          JSON.stringify({
+            type: "audio",
+            audio: padded.toString("base64"),
+          }),
+        );
+      }
+
+      // Append ~560ms of trailing silence so Gradium flushes the final spoken word
+      const silenceFrames = Math.ceil((targetSampleRate * 0.56) / (frameBytes / 2));
+      const zeroFrameBase64 = Buffer.alloc(frameBytes).toString("base64");
+      for (let i = 0; i < silenceFrames; i += 1) {
+        ws.send(JSON.stringify({ type: "audio", audio: zeroFrameBase64 }));
+      }
+
+      ws.send(JSON.stringify({ type: "end_of_stream" }));
+      endStreamSent = true;
+    }
+  };
+
+  const onAbort = (): void => {
+    aborted = true;
+    finishError(new Error("Gradium ASR aborted"));
+  };
+
+  if (options.signal) {
+    options.signal.addEventListener("abort", onAbort, { once: true });
+  }
+
+  ws.on("open", () => {
+    if (settled || aborted) return;
+    ws.send(
+      JSON.stringify({
+        type: "setup",
+        model_name: "default",
+        input_format: "pcm",
+        json_config: {
+          language,
+        },
+      }),
+    );
+  });
+
+  ws.on("message", (raw) => {
+    if (settled || aborted) return;
+    let parsedJson: unknown;
+    try {
+      const str =
+        typeof raw === "string"
+          ? raw
+          : Buffer.isBuffer(raw)
+            ? raw.toString("utf8")
+            : Array.isArray(raw)
+              ? Buffer.concat(raw).toString("utf8")
+              : Buffer.from(raw).toString("utf8");
+      parsedJson = JSON.parse(str);
+    } catch {
+      return;
+    }
+
+    const parsed = GradiumAsrMessageSchema.safeParse(parsedJson);
+    if (!parsed.success) {
+      return;
+    }
+
+    const msg = parsed.data;
+    switch (msg.type) {
+      case "ready": {
+        isReady = true;
+        if (msg.sample_rate) {
+          targetSampleRate = msg.sample_rate;
+        }
+        if (msg.frame_size) {
+          frameBytes = msg.frame_size * 2;
+        }
+        if (msg.model_name) {
+          resolvedModel = `${getGradiumAsrModelLabel()}:${msg.model_name}`;
+        }
+        flushFrames(endRequested);
+        return;
+      }
+
+      case "text": {
+        const piece = msg.text.trim();
+        if (piece.length > 0) {
+          words.push(piece);
+          options.onPartial(getCurrentTranscript());
+        }
+        return;
+      }
+
+      case "end_of_stream": {
+        finishSuccess();
+        return;
+      }
+
+      case "error": {
+        const detail = msg.message ?? `code ${msg.code ?? "unknown"}`;
+        finishError(new Error(`Gradium ASR error: ${detail}`));
+        return;
+      }
+
+      case "end_text":
+      case "step":
+        return;
+    }
+  });
+
+  ws.on("error", (err) => {
+    finishError(
+      err instanceof Error
+        ? new Error(`Gradium ASR WebSocket error: ${err.message}`)
+        : new Error("Gradium ASR WebSocket error"),
+    );
+  });
+
+  ws.on("close", (code, reason) => {
+    if (settled) return;
+    if (endRequested || words.length > 0) {
+      finishSuccess();
+    } else {
+      const reasonStr = reason.toString("utf8");
+      finishError(
+        new Error(
+          `Gradium ASR closed unexpectedly (code ${code}${reasonStr ? `: ${reasonStr}` : ""})`,
+        ),
+      );
+    }
+  });
+
+  return {
+    pushAudioBase64(audioBase64: string): void {
+      if (settled || aborted || endRequested || !audioBase64) {
+        return;
+      }
+      const rawBuf = Buffer.from(audioBase64, "base64");
+      if (rawBuf.byteLength === 0) {
+        return;
+      }
+      const resampled = resamplePcm16Le(
+        rawBuf,
+        inputSampleRate,
+        targetSampleRate,
+      );
+      audioBytes += resampled.byteLength;
+      pendingPcm =
+        pendingPcm.byteLength === 0
+          ? resampled
+          : Buffer.concat([pendingPcm, resampled]);
+      flushFrames(false);
+    },
+
+    end(): Promise<GradiumAsrResult> {
+      if (settled) {
+        if (terminalError) {
+          return Promise.reject(terminalError);
+        }
+        return Promise.resolve({
+          transcript: getCurrentTranscript(),
+          model: resolvedModel,
+          latencyMs: Math.max(1, Date.now() - startedAt),
+          audioBytes,
+        });
+      }
+
+      endRequested = true;
+      return new Promise<GradiumAsrResult>((resolve, reject) => {
+        resolveEnd = resolve;
+        rejectEnd = reject;
+
+        finishTimer = setTimeout(() => {
+          // If Gradium already gave us words, resolve gracefully instead of dropping speech
+          if (words.length > 0) {
+            finishSuccess();
+          } else {
+            finishError(new Error("Gradium ASR timed out waiting for final transcript"));
+          }
+        }, DEFAULT_ASR_FINISH_TIMEOUT_MS);
+
+        flushFrames(true);
+      });
+    },
+
+    abort(): void {
+      aborted = true;
+      finishError(new Error("Gradium ASR aborted"));
+    },
+  };
 }
 
 export async function streamGradiumTts(

@@ -35,9 +35,12 @@ import {
   type VisionAnalysis,
 } from "./clients/gemini.js";
 import {
+  createGradiumAsrSession,
+  getGradiumAsrModelLabel,
   getGradiumTtsModelLabel,
   isGradiumConfigured,
   streamGradiumTts,
+  type GradiumAsrSession,
 } from "./clients/gradium.js";
 import { config, getActiveModels, getModelForStage } from "./config.js";
 import { getDevSampleById, getDevSamples } from "./dev-samples.js";
@@ -47,12 +50,20 @@ import { inspectSvgReadOnly } from "./svg-inspector.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST_DIR = path.resolve(__dirname, "../../client/dist");
 
+interface ActiveAsrState {
+  turnId: string;
+  language: string;
+  session: GradiumAsrSession;
+  controller: AbortController;
+}
+
 interface ConnectionState {
   sessionId: string;
   preferredLanguage: string;
   lastVision?: VisionAnalysis;
   lastSubject?: string;
   activeTtsController?: AbortController;
+  activeAsr?: ActiveAsrState;
   controllers: Set<AbortController>;
   timers: Set<ReturnType<typeof setTimeout>>;
 }
@@ -77,6 +88,12 @@ function rawDataToString(data: RawData): string {
 }
 
 function cleanupConnection(state: ConnectionState): void {
+  if (state.activeAsr) {
+    state.activeAsr.session.abort();
+    state.activeAsr.controller.abort();
+    state.activeAsr = undefined;
+  }
+
   if (state.activeTtsController) {
     state.activeTtsController.abort();
     state.activeTtsController = undefined;
@@ -755,6 +772,126 @@ async function handlePartTap(
   }
 }
 
+async function handleAudioEnd(
+  socket: WebSocket,
+  state: ConnectionState,
+  message: Extract<ClientMessage, { type: "audio.end" }>,
+  log: FastifyInstance["log"],
+): Promise<void> {
+  const active = state.activeAsr;
+  if (!active || active.turnId !== message.turnId) {
+    return;
+  }
+  state.activeAsr = undefined;
+
+  const mode = state.lastVision?.mode ?? "xray";
+
+  try {
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId: message.turnId,
+      stage: "asr",
+      state: "running",
+    });
+
+    const asrResult = await active.session.end();
+    releaseController(state, active.controller);
+
+    if (active.controller.signal.aborted) {
+      return;
+    }
+
+    const transcript = asrResult.transcript.trim();
+
+    recordPipelineEvent({
+      sessionId: state.sessionId,
+      turnId: message.turnId,
+      stage: "asr",
+      provider: "gradium",
+      model: asrResult.model,
+      mode,
+      language: active.language,
+      latencyMs: asrResult.latencyMs,
+      payloadBytes: asrResult.audioBytes,
+      status: "completed",
+    });
+
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId: message.turnId,
+      stage: "asr",
+      state: "completed",
+      latencyMs: asrResult.latencyMs,
+    });
+
+    sendFrame(socket, {
+      type: "asr.final",
+      turnId: message.turnId,
+      text: transcript,
+    });
+
+    if (!transcript) {
+      sendFrame(socket, {
+        type: "error",
+        turnId: message.turnId,
+        stage: "asr",
+        message:
+          "I didn't catch that! Tap or hold the Mic button and ask your question clearly.",
+        recoverable: true,
+      });
+      return;
+    }
+
+    await runPlanEspressoBlueprintPipeline({
+      socket,
+      state,
+      turnId: message.turnId,
+      question: transcript,
+      vision: state.lastVision,
+      language: active.language,
+      log,
+    });
+  } catch (err) {
+    releaseController(state, active.controller);
+    if (active.controller.signal.aborted) {
+      return;
+    }
+    log.warn(
+      { err, sessionId: state.sessionId, turnId: message.turnId },
+      "Gradium ASR failed",
+    );
+    recordPipelineEvent({
+      sessionId: state.sessionId,
+      turnId: message.turnId,
+      stage: "asr",
+      provider: "gradium",
+      model: getGradiumAsrModelLabel(),
+      mode,
+      language: active.language,
+      latencyMs: 1,
+      payloadBytes: 0,
+      status: "failed",
+      errorCode: err instanceof Error ? err.name : "ASR_FAILED",
+    });
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId: message.turnId,
+      stage: "asr",
+      state: "failed",
+    });
+    sendFrame(socket, {
+      type: "error",
+      turnId: message.turnId,
+      stage: "asr",
+      message:
+        err instanceof Error
+          ? `Voice hiccup: ${err.message}`
+          : "Could not hear that clearly — try again or type your question!",
+      recoverable: true,
+    });
+  }
+}
+
 function handleClientMessage(
   socket: WebSocket,
   state: ConnectionState,
@@ -797,46 +934,112 @@ function handleClientMessage(
     }
 
     case "audio.start": {
-      sendFrame(socket, {
-        type: "stage.status",
-        turnId: message.turnId,
-        stage: "asr",
-        state: "started",
-      });
+      if (state.activeAsr) {
+        state.activeAsr.session.abort();
+        releaseController(state, state.activeAsr.controller);
+        state.activeAsr = undefined;
+      }
+
+      // Stop any ongoing TTS so Buddy listens quietly while the child speaks
+      if (state.activeTtsController) {
+        state.activeTtsController.abort();
+        state.activeTtsController = undefined;
+      }
+
+      if (!isGradiumConfigured()) {
+        recordPipelineEvent({
+          sessionId: state.sessionId,
+          turnId: message.turnId,
+          stage: "asr",
+          provider: "gradium",
+          model: getGradiumAsrModelLabel(),
+          mode: state.lastVision?.mode ?? "xray",
+          language: state.preferredLanguage,
+          latencyMs: 1,
+          payloadBytes: 0,
+          status: "skipped",
+        });
+        sendFrame(socket, {
+          type: "stage.status",
+          turnId: message.turnId,
+          stage: "asr",
+          state: "skipped",
+        });
+        sendFrame(socket, {
+          type: "error",
+          turnId: message.turnId,
+          stage: "asr",
+          message:
+            "Configure GRADIUM_API_KEY to enable live voice input — or type your question in the Ask bar!",
+          recoverable: true,
+        });
+        return;
+      }
+
+      const controller = trackController(state);
+      const language = state.preferredLanguage;
+
+      try {
+        const session = createGradiumAsrSession({
+          language,
+          inputSampleRate: message.sampleRate,
+          signal: controller.signal,
+          onPartial: (text) => {
+            if (controller.signal.aborted) return;
+            sendFrame(socket, {
+              type: "asr.partial",
+              turnId: message.turnId,
+              text,
+            });
+          },
+          onError: (err) => {
+            if (controller.signal.aborted) return;
+            log.warn(
+              { err, sessionId: state.sessionId, turnId: message.turnId },
+              "Gradium ASR stream error",
+            );
+          },
+        });
+
+        state.activeAsr = {
+          turnId: message.turnId,
+          language,
+          session,
+          controller,
+        };
+
+        sendFrame(socket, {
+          type: "stage.status",
+          turnId: message.turnId,
+          stage: "asr",
+          state: "started",
+        });
+      } catch (err) {
+        releaseController(state, controller);
+        log.warn(
+          { err, sessionId: state.sessionId, turnId: message.turnId },
+          "Failed to start Gradium ASR",
+        );
+        sendFrame(socket, {
+          type: "error",
+          turnId: message.turnId,
+          stage: "asr",
+          message: "Could not start live voice recognition. Try again!",
+          recoverable: true,
+        });
+      }
       return;
     }
 
     case "audio.chunk": {
+      if (state.activeAsr && state.activeAsr.turnId === message.turnId) {
+        state.activeAsr.session.pushAudioBase64(message.audioBase64);
+      }
       return;
     }
 
     case "audio.end": {
-      recordPipelineEvent({
-        sessionId: state.sessionId,
-        turnId: message.turnId,
-        stage: "asr",
-        provider: "gradium",
-        model: "gradium-eu-asr",
-        mode: "xray",
-        language: state.preferredLanguage,
-        latencyMs: 1,
-        payloadBytes: 0,
-        status: "skipped",
-      });
-      sendFrame(socket, {
-        type: "stage.status",
-        turnId: message.turnId,
-        stage: "asr",
-        state: "skipped",
-      });
-      sendFrame(socket, {
-        type: "error",
-        turnId: message.turnId,
-        stage: "asr",
-        message:
-          "Gradium live voice streaming will be enabled in Milestone 3. Use the Ask bar or Photo Snap right now!",
-        recoverable: true,
-      });
+      void handleAudioEnd(socket, state, message, log);
       return;
     }
 
