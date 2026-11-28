@@ -1,35 +1,48 @@
 import {
   STAGE_POST_MESSAGE_SOURCE,
   StagePostMessageSchema,
+  type StageBlueprint,
   type StagePostMessage,
 } from "@curious-minds/shared";
-import DOMPurify from "dompurify";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { GamifiedStage } from "./stage/GamifiedStage";
+
+const QUICK_PROMPTS = [
+  "How does a bicycle work?",
+  "Show me a labelled plant cell",
+  "How does a volcano erupt?",
+] as const;
 
 export interface StageViewerProps {
   html: string | null;
   rawSvg: string | null;
   photoBase64: string | null;
-  connected: boolean;
+  connected?: boolean;
+  blueprint?: StageBlueprint | null;
+  blueprintSource?: "gemini" | "fallback";
+  blueprintModel?: string;
+  isHydrating?: boolean;
+  liveStatusMessage?: string | null;
+  liveBuddyMessage?: string | null;
   onStageMessage?: (message: StagePostMessage) => void;
   onQuickPrompt?: (prompt: string) => void;
 }
-
-const STARTER_PROMPTS = [
-  { label: "Bicycle", prompt: "How does a bicycle work?" },
-  { label: "Rocket", prompt: "How does a space rocket blast off?" },
-  { label: "Flower", prompt: "How does a flower make food from sunlight?" },
-] as const;
 
 export function StageViewer({
   html,
   rawSvg,
   photoBase64,
-  connected,
+  connected = true,
+  blueprint = null,
+  blueprintSource,
+  blueprintModel,
+  isHydrating = false,
+  liveStatusMessage = null,
+  liveBuddyMessage = null,
   onStageMessage,
   onQuickPrompt,
 }: StageViewerProps) {
-  const [xrayOpacity, setXrayOpacity] = useState<number>(0.5);
+  const [preferHtmlIframe, setPreferHtmlIframe] = useState<boolean>(false);
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent<unknown>): void => {
@@ -55,20 +68,57 @@ export function StageViewer({
     };
   }, [onStageMessage]);
 
-  const sanitizedSvg = useMemo(() => {
-    if (!rawSvg) {
-      return null;
-    }
-    return DOMPurify.sanitize(rawSvg, {
-      USE_PROFILES: { svg: true, svgFilters: true },
-      FORBID_TAGS: ["script", "foreignObject"],
-      FORBID_ATTR: ["onload", "onerror", "onclick"],
-    });
-  }, [rawSvg]);
+  // Primary experience: Non-Destructive 5-Layer Gamified Stage over untouched F13 SVG
+  if (rawSvg && (!html || !preferHtmlIframe)) {
+    return (
+      <div className="stage-shell-wrapper">
+        {html ? (
+          <div className="stage-renderer-toggle">
+            <button
+              type="button"
+              className="active"
+              onClick={() => setPreferHtmlIframe(false)}
+            >
+              Gamified Stage
+            </button>
+            <button type="button" onClick={() => setPreferHtmlIframe(true)}>
+              Raw HTML5 Iframe
+            </button>
+          </div>
+        ) : null}
+        <GamifiedStage
+          rawSvg={rawSvg}
+          photoBase64={photoBase64}
+          blueprint={blueprint}
+          blueprintSource={blueprintSource}
+          blueprintModel={blueprintModel}
+          isHydrating={isHydrating}
+          liveStatusMessage={liveStatusMessage}
+          liveBuddyMessage={liveBuddyMessage}
+          onStageMessage={onStageMessage}
+        />
+      </div>
+    );
+  }
 
+  // Optional sandboxed HTML5 iframe renderer (strict sandbox="allow-scripts" only)
   if (html) {
     return (
       <div className="stage-frame-wrapper">
+        {rawSvg ? (
+          <div className="stage-renderer-toggle">
+            <button type="button" onClick={() => setPreferHtmlIframe(false)}>
+              Gamified Stage
+            </button>
+            <button
+              type="button"
+              className="active"
+              onClick={() => setPreferHtmlIframe(true)}
+            >
+              Raw HTML5 Iframe
+            </button>
+          </div>
+        ) : null}
         <iframe
           className="stage-iframe"
           title="Curious Minds Interactive Stage"
@@ -79,62 +129,25 @@ export function StageViewer({
     );
   }
 
-  if (sanitizedSvg) {
-    return (
-      <div className="stage-svg-fallback">
-        <div className="stage-svg-stack">
-          {photoBase64 ? (
-            <img
-              className="stage-xray-photo"
-              src={`data:image/png;base64,${photoBase64}`}
-              alt="X-Ray photorealistic layer"
-              style={{ opacity: 1 - xrayOpacity }}
-            />
-          ) : null}
-          <div
-            className="stage-svg-layer"
-            style={{ opacity: photoBase64 ? xrayOpacity : 1 }}
-            dangerouslySetInnerHTML={{ __html: sanitizedSvg }}
-          />
-        </div>
-        {photoBase64 ? (
-          <label className="xray-slider-control">
-            <span className="xray-slider-end">Photo</span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.01}
-              value={xrayOpacity}
-              aria-label="Magic X-Ray Slider"
-              onChange={(event) => setXrayOpacity(Number(event.target.value))}
-            />
-            <span className="xray-slider-end">X-Ray</span>
-          </label>
-        ) : null}
-      </div>
-    );
-  }
-
   return (
     <div className="stage-empty">
-      <div className="stage-empty-badge">Interactive Stage</div>
+      <div className="stage-empty-badge">Stage Ready</div>
       <h2>Snap a photo or ask a curious question!</h2>
       <p>
-        Your talking, clickable HTML5 vector toy and Magic X-Ray view will
+        Your talking, clickable vector playground and Spy X-Ray Scanner will
         appear right here.
       </p>
       {onQuickPrompt ? (
-        <div className="starter-chips" aria-label="Try a starter question">
-          {STARTER_PROMPTS.map((item) => (
+        <div className="quick-prompts">
+          {QUICK_PROMPTS.map((prompt) => (
             <button
-              key={item.label}
+              key={prompt}
               type="button"
-              className="starter-chip"
+              className="btn-3d btn-3d-white compact-btn"
               disabled={!connected}
-              onClick={() => onQuickPrompt(item.prompt)}
+              onClick={() => onQuickPrompt(prompt)}
             >
-              {item.label}
+              {prompt}
             </button>
           ))}
         </div>
