@@ -96,7 +96,7 @@ Models can be tuned per pipeline stage via environment variables without code ch
 
 | Env Var | Stage | Default Fallback |
 |---|---|---|
-| `GEMINI_MODEL_DEFAULT` | Global fallback | `gemini-2.5-flash` |
+| `GEMINI_MODEL_DEFAULT` | Global fallback | `gemini-3.8-flash` |
 | `GEMINI_MODEL_VISION` | Image recognition & mode classification | `GEMINI_MODEL_DEFAULT` |
 | `GEMINI_MODEL_PLANNER` | Structured JSON planning | `GEMINI_MODEL_DEFAULT` |
 | `GEMINI_MODEL_HTML5` | Interactive HTML5 stage generation | `GEMINI_MODEL_DEFAULT` |

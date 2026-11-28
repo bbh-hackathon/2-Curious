@@ -59,7 +59,16 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping Cloud Run deploy: GCP_SA_KEY or GCP_PROJECT_ID secret is not configured yet."
+            missing=""
+            if [ -z "$GCP_SA_KEY" ]; then missing="${missing} GCP_SA_KEY"; fi
+            if [ -z "$GCP_PROJECT_ID" ]; then missing="${missing} GCP_PROJECT_ID"; fi
+            echo "::warning title=Cloud Run deploy skipped::Missing GitHub Actions secret(s):${missing}. Live Cloud Run revision was NOT updated."
+            {
+              echo "### Cloud Run deploy skipped"
+              echo "Missing GitHub Actions secret(s): \`${missing# }\`."
+              echo ""
+              echo "To enable automatic Cloud Run deploys on push to \`main\`, add \`GCP_SA_KEY\` (service account JSON with Cloud Run Admin, Artifact Registry Writer, and Service Account User roles) in **Settings → Secrets and variables → Actions**, then re-run this workflow — or run \`npm run deploy\` locally."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Authenticate to Google Cloud
@@ -96,7 +105,7 @@ jobs:
           GRADIUM_REGION: ${{ vars.GRADIUM_REGION || 'eu' }}
           GRADIUM_VOICE_ID: ${{ vars.GRADIUM_VOICE_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL_DEFAULT: ${{ vars.GEMINI_MODEL_DEFAULT || 'gemini-2.5-flash' }}
+          GEMINI_MODEL_DEFAULT: ${{ vars.GEMINI_MODEL_DEFAULT || 'gemini-3.8-flash' }}
           GEMINI_MODEL_VISION: ${{ vars.GEMINI_MODEL_VISION }}
           GEMINI_MODEL_PLANNER: ${{ vars.GEMINI_MODEL_PLANNER }}
           GEMINI_MODEL_HTML5: ${{ vars.GEMINI_MODEL_HTML5 }}
@@ -149,3 +158,13 @@ jobs:
             --env-vars-file=/tmp/cloud-run-env.yaml
 
           rm -f /tmp/cloud-run-env.yaml
+
+          SERVICE_URL="$(gcloud run services describe "${CLOUD_RUN_SERVICE}" \
+            --region="${GCP_REGION}" \
+            --format='value(status.url)')"
+          curl -fsS --retry 5 --retry-delay 2 --retry-connrefused "${SERVICE_URL}/api/health"
+          {
+            echo "### Deployed to Cloud Run"
+            echo "- **Live URL:** ${SERVICE_URL}"
+            echo "- **Commit:** \`${GITHUB_SHA}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
