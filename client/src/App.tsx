@@ -1,19 +1,15 @@
 import {
-  MAX_IMAGE_BYTES,
   MAX_TEXT_LENGTH,
-  MetricsResponseSchema,
   type DidYouKnowCard,
-  type MetricsResponse,
   type ServerMessage,
   type StagePostMessage,
 } from "@curious-minds/shared";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
-  useCallback,
-  useEffect,
-  useState,
-  type ChangeEvent,
-  type FormEvent,
-} from "react";
+  CameraCapture,
+  type CapturedPhotoPayload,
+} from "./components/CameraCapture";
+import { Observability } from "./components/Observability";
 import { StageViewer } from "./components/StageViewer";
 import { useWebSocket } from "./hooks/useWebSocket";
 
@@ -36,7 +32,7 @@ export function App() {
   const [view, setView] = useState<ViewMode>(getInitialView);
   const [question, setQuestion] = useState<string>("");
   const [buddyMessage, setBuddyMessage] = useState<string>(
-    "Hi explorer! Snap a photo or ask how anything works.",
+    "Hi explorer! Snap a photo, tap a demo picture, or ask how anything works.",
   );
   const [stageLog, setStageLog] = useState<string[]>([]);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -44,8 +40,6 @@ export function App() {
   const [photoBase64, setPhotoBase64] = useState<string | null>(null);
   const [stageHtml, setStageHtml] = useState<string | null>(null);
   const [cards, setCards] = useState<DidYouKnowCard[]>([]);
-  const [metrics, setMetrics] = useState<MetricsResponse | null>(null);
-  const [metricsError, setMetricsError] = useState<string | null>(null);
 
   const handleServerMessage = useCallback((msg: ServerMessage) => {
     switch (msg.type) {
@@ -97,49 +91,15 @@ export function App() {
     }
   }, [view]);
 
-  useEffect(() => {
-    if (view !== "observability") {
-      return;
-    }
-
-    const controller = new AbortController();
-    setMetricsError(null);
-
-    fetch("/api/metrics", { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
-        }
-        const json: unknown = await response.json();
-        const parsed = MetricsResponseSchema.safeParse(json);
-        if (!parsed.success) {
-          throw new Error("Invalid metrics payload");
-        }
-        setMetrics(parsed.data);
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) {
-          return;
-        }
-        setMetricsError(
-          err instanceof Error ? err.message : "Failed to load metrics",
-        );
-      });
-
-    return () => {
-      controller.abort();
-    };
-  }, [view]);
-
   const submitPrompt = useCallback(
-    (rawPrompt: string): boolean => {
+    (rawPrompt: string, existingTurnId?: string): boolean => {
       const trimmed = rawPrompt.trim();
       if (!trimmed) {
         return false;
       }
       return send({
         type: "text.query",
-        turnId: createTurnId(),
+        turnId: existingTurnId ?? createTurnId(),
         text: trimmed,
         language: "en",
       });
@@ -154,51 +114,23 @@ export function App() {
     }
   };
 
-  const handleFileUpload = (event: ChangeEvent<HTMLInputElement>): void => {
-    const file = event.target.files?.[0];
-    if (!file) {
-      return;
-    }
-
-    if (file.size > MAX_IMAGE_BYTES) {
-      setBuddyMessage("That photo is over 6 MB — please pick a smaller photo!");
-      return;
-    }
-
-    const mimeType =
-      file.type === "image/png" ||
-      file.type === "image/webp" ||
-      file.type === "image/jpeg"
-        ? file.type
-        : null;
-
-    if (!mimeType) {
-      setBuddyMessage("Please upload a JPEG, PNG, or WebP photo.");
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === "string" ? reader.result : null;
-      if (!dataUrl) {
-        return;
-      }
-      const commaIndex = dataUrl.indexOf(",");
-      if (commaIndex === -1) {
-        return;
-      }
-      const base64 = dataUrl.slice(commaIndex + 1);
-      setPreviewUrl(dataUrl);
+  const handlePhotoCapture = useCallback(
+    (payload: CapturedPhotoPayload) => {
+      const turnId = createTurnId();
+      setPreviewUrl(payload.dataUrl);
       send({
         type: "image.capture",
-        turnId: createTurnId(),
-        mimeType,
-        imageBase64: base64,
+        turnId,
+        mimeType: payload.mimeType,
+        imageBase64: payload.base64,
       });
-    };
-    reader.readAsDataURL(file);
-    event.target.value = "";
-  };
+
+      if (payload.suggestedPrompt) {
+        submitPrompt(payload.suggestedPrompt, turnId);
+      }
+    },
+    [send, submitPrompt],
+  );
 
   const handleStageMessage = useCallback(
     (message: StagePostMessage) => {
@@ -299,16 +231,11 @@ export function App() {
 
           <section className="control-panel">
             <div className="input-dock">
-              <label className="upload-button">
-                <span aria-hidden="true">📷</span>
-                <span>Snap or Upload Photo</span>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  capture="environment"
-                  onChange={handleFileUpload}
-                />
-              </label>
+              <CameraCapture
+                disabled={connectionState !== "connected"}
+                onCapture={handlePhotoCapture}
+                onError={(message) => setBuddyMessage(message)}
+              />
 
               <form className="question-form" onSubmit={handleSubmitQuestion}>
                 <input
@@ -372,50 +299,7 @@ export function App() {
           </section>
         </main>
       ) : (
-        <main className="observability-layout">
-          <section className="obs-card">
-            <h2>Active Gemini Per-Stage Models</h2>
-            <p className="muted session-line">
-              Session: <code>{sessionId ?? "connecting..."}</code>
-            </p>
-            <div className="model-grid">
-              {Object.entries(models ?? metrics?.models ?? {}).map(
-                ([stage, modelName]) => (
-                  <div key={stage} className="model-tile">
-                    <span className="model-stage">{stage}</span>
-                    <code>{modelName}</code>
-                  </div>
-                ),
-              )}
-            </div>
-          </section>
-
-          <section className="obs-card">
-            <h2>ClickHouse Pipeline Telemetry</h2>
-            {metricsError ? (
-              <p className="muted">Could not load metrics: {metricsError}</p>
-            ) : metrics ? (
-              <div className="metrics-summary">
-                <div className="metric-tile">
-                  <span className="metric-label">ClickHouse Status</span>
-                  <strong>
-                    {metrics.configured ? "Configured" : "Not Configured Yet"}
-                  </strong>
-                </div>
-                <div className="metric-tile">
-                  <span className="metric-label">Total Explorations</span>
-                  <strong>{metrics.totalExplorations}</strong>
-                </div>
-                <div className="metric-tile">
-                  <span className="metric-label">Error Rate</span>
-                  <strong>{(metrics.errorRate * 100).toFixed(1)}%</strong>
-                </div>
-              </div>
-            ) : (
-              <p className="muted">Loading metrics...</p>
-            )}
-          </section>
-        </main>
+        <Observability sessionId={sessionId} models={models} />
       )}
     </div>
   );

@@ -14,7 +14,13 @@ import {
 } from "@curious-minds/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { RawData, WebSocket } from "ws";
-import { config, getActiveModels } from "./config.js";
+import {
+  closeClickHouse,
+  getMetricsSnapshot,
+  initClickHouse,
+  recordPipelineEvent,
+} from "./clients/clickhouse.js";
+import { config, getActiveModels, getModelForStage } from "./config.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST_DIR = path.resolve(__dirname, "../../client/dist");
@@ -80,8 +86,22 @@ function handleClientMessage(
     }
 
     case "image.capture": {
+      const startedAt = performance.now();
       const decodedBytes = Buffer.byteLength(message.imageBase64, "base64");
       if (decodedBytes > MAX_IMAGE_BYTES) {
+        recordPipelineEvent({
+          sessionId: state.sessionId,
+          turnId: message.turnId,
+          stage: "vision",
+          provider: "gemini",
+          model: getModelForStage("vision"),
+          mode: "xray",
+          language: state.preferredLanguage,
+          latencyMs: performance.now() - startedAt,
+          payloadBytes: decodedBytes,
+          status: "failed",
+          errorCode: "PAYLOAD_TOO_LARGE",
+        });
         sendFrame(socket, {
           type: "error",
           turnId: message.turnId,
@@ -92,32 +112,62 @@ function handleClientMessage(
         return;
       }
 
+      const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+      recordPipelineEvent({
+        sessionId: state.sessionId,
+        turnId: message.turnId,
+        stage: "vision",
+        provider: "gemini",
+        model: getModelForStage("vision"),
+        mode: "xray",
+        language: state.preferredLanguage,
+        latencyMs,
+        payloadBytes: decodedBytes,
+        status: "completed",
+      });
+
       sendFrame(socket, {
         type: "stage.status",
         turnId: message.turnId,
         stage: "vision",
         state: "completed",
-        latencyMs: 1,
+        latencyMs,
       });
       sendFrame(socket, {
         type: "vision.ready",
         turnId: message.turnId,
         mode: "xray",
-        subject: "Photo received (Milestone 1 skeleton)",
+        subject: "Photo received (ready for Milestone 2 Vision)",
         summary:
-          "Photo capture is connected! Gemini Vision recognition arrives in Milestone 2.",
+          "Photo capture & telemetry are live! Gemini Vision + F13 Espresso arrive in Milestone 2.",
       });
       return;
     }
 
     case "text.query": {
+      const startedAt = performance.now();
       const language = message.language ?? state.preferredLanguage;
+      const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+
+      recordPipelineEvent({
+        sessionId: state.sessionId,
+        turnId: message.turnId,
+        stage: "planner",
+        provider: "gemini",
+        model: getModelForStage("planner"),
+        mode: "diagram",
+        language,
+        latencyMs,
+        payloadBytes: Buffer.byteLength(message.text, "utf8"),
+        status: "completed",
+      });
+
       sendFrame(socket, {
         type: "stage.status",
         turnId: message.turnId,
         stage: "planner",
         state: "completed",
-        latencyMs: 1,
+        latencyMs,
       });
       sendFrame(socket, {
         type: "plan.ready",
@@ -125,7 +175,7 @@ function handleClientMessage(
         mode: "diagram",
         espressoPrompt: message.text,
         language,
-        voiceIntro: `Great question! You asked: "${message.text}". The AI illustration pipeline is coming next in Milestone 2!`,
+        voiceIntro: `Great question! You asked: "${message.text}". Telemetry was logged — the AI illustration pipeline arrives next in Milestone 2!`,
       });
       return;
     }
@@ -145,6 +195,16 @@ function handleClientMessage(
     }
 
     case "audio.end": {
+      recordPipelineEvent({
+        sessionId: state.sessionId,
+        turnId: message.turnId,
+        stage: "asr",
+        provider: "gradium",
+        model: `gradium-${config.GRADIUM_REGION}`,
+        language: state.preferredLanguage,
+        latencyMs: 1,
+        status: "skipped",
+      });
       sendFrame(socket, {
         type: "stage.status",
         turnId: message.turnId,
@@ -163,6 +223,17 @@ function handleClientMessage(
     }
 
     case "part.tap": {
+      recordPipelineEvent({
+        sessionId: state.sessionId,
+        turnId: message.turnId,
+        stage: "followup",
+        provider: "gemini",
+        model: getModelForStage("followup"),
+        language: state.preferredLanguage,
+        latencyMs: 1,
+        payloadBytes: Buffer.byteLength(message.label, "utf8"),
+        status: "completed",
+      });
       sendFrame(socket, {
         type: "stage.status",
         turnId: message.turnId,
@@ -202,6 +273,8 @@ export async function buildServer(): Promise<FastifyInstance> {
     },
   });
 
+  await initClickHouse(app.log);
+
   // Register @fastify/websocket BEFORE declaring routes
   await app.register(fastifyWebsocket, {
     options: {
@@ -209,26 +282,19 @@ export async function buildServer(): Promise<FastifyInstance> {
     },
   });
 
-  app.get("/healthz", async () => {
-    return {
-      status: "ok",
-      service: "curious-minds",
-      timestamp: new Date().toISOString(),
-      uptimeSeconds: Math.round(process.uptime()),
-      models: getActiveModels(),
-    };
+  const healthHandler = async () => ({
+    status: "ok",
+    service: "curious-minds",
+    timestamp: new Date().toISOString(),
+    uptimeSeconds: Math.round(process.uptime()),
+    models: getActiveModels(),
   });
 
+  app.get("/healthz", healthHandler);
+  app.get("/api/health", healthHandler);
+
   app.get("/api/metrics", async (): Promise<MetricsResponse> => {
-    return {
-      configured: Boolean(config.CLICKHOUSE_URL),
-      totalExplorations: 0,
-      errorRate: 0,
-      modeBreakdown: {},
-      stageLatencies: [],
-      recentTurns: [],
-      models: getActiveModels(),
-    };
+    return getMetricsSnapshot();
   });
 
   app.get("/ws", { websocket: true }, (socket, req) => {
@@ -328,6 +394,7 @@ async function start(): Promise<void> {
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info({ signal }, "Shutting down server");
     await app.close();
+    await closeClickHouse();
     process.exit(0);
   };
 
