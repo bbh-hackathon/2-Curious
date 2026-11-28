@@ -4,8 +4,9 @@ import {
   type StageBlueprint,
   type StagePostMessage,
 } from "@curious-minds/shared";
-import { useEffect, useState } from "react";
-import { GamifiedStage } from "./stage/GamifiedStage";
+import { useEffect, useState, type ReactNode } from "react";
+import type { ExplorerPassportData } from "./stage/ExplorerPassport";
+import { GamifiedStage, type DidYouKnowCard } from "./stage/GamifiedStage";
 
 const QUICK_PROMPTS = [
   "How does a bicycle work?",
@@ -29,6 +30,11 @@ export interface StageViewerProps {
   onToggleMute?: () => void;
   onStageMessage?: (message: StagePostMessage) => void;
   onQuickPrompt?: (prompt: string) => void;
+  composerSlot?: ReactNode;
+  didYouKnowCards?: DidYouKnowCard[];
+  externalPassportOpen?: boolean;
+  onExternalPassportClose?: () => void;
+  onPassportChange?: (passport: ExplorerPassportData) => void;
 }
 
 export function StageViewer({
@@ -47,6 +53,11 @@ export function StageViewer({
   onToggleMute,
   onStageMessage,
   onQuickPrompt,
+  composerSlot,
+  didYouKnowCards,
+  externalPassportOpen,
+  onExternalPassportClose,
+  onPassportChange,
 }: StageViewerProps) {
   const [preferHtmlIframe, setPreferHtmlIframe] = useState<boolean>(false);
 
@@ -105,6 +116,11 @@ export function StageViewer({
           isSpeaking={isSpeaking}
           onToggleMute={onToggleMute}
           onStageMessage={onStageMessage}
+          composerSlot={composerSlot}
+          didYouKnowCards={didYouKnowCards}
+          externalPassportOpen={externalPassportOpen}
+          onExternalPassportClose={onExternalPassportClose}
+          onPassportChange={onPassportChange}
         />
       </div>
     );
@@ -134,32 +150,40 @@ export function StageViewer({
           sandbox="allow-scripts"
           srcDoc={html}
         />
+        {composerSlot ? (
+          <div className="stage-composer-dock">{composerSlot}</div>
+        ) : null}
       </div>
     );
   }
 
   return (
-    <div className="stage-empty">
-      <div className="stage-empty-badge">Stage Ready</div>
-      <h2>Snap a photo or ask a curious question!</h2>
-      <p>
-        Your talking, clickable vector playground and Spy X-Ray Scanner will
-        appear right here.
-      </p>
-      {onQuickPrompt ? (
-        <div className="quick-prompts">
-          {QUICK_PROMPTS.map((prompt) => (
-            <button
-              key={prompt}
-              type="button"
-              className="btn-3d btn-3d-white compact-btn"
-              disabled={!connected}
-              onClick={() => onQuickPrompt(prompt)}
-            >
-              {prompt}
-            </button>
-          ))}
-        </div>
+    <div className="stage-empty-shell">
+      <div className="stage-empty">
+        <div className="stage-empty-badge">Stage Ready</div>
+        <h2>Snap a photo or ask a curious question!</h2>
+        <p>
+          Your talking, clickable vector playground and Spy X-Ray Scanner will
+          appear right here.
+        </p>
+        {onQuickPrompt ? (
+          <div className="quick-prompts">
+            {QUICK_PROMPTS.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                className="btn-3d btn-3d-white compact-btn"
+                disabled={!connected}
+                onClick={() => onQuickPrompt(prompt)}
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      {composerSlot ? (
+        <div className="stage-composer-dock">{composerSlot}</div>
       ) : null}
     </div>
   );

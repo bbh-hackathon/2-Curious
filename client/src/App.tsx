@@ -13,12 +13,17 @@ import {
   Activity,
   FolderUp,
   ImagePlus,
+  Menu,
   Mic,
   Sparkles,
   Square,
+  Trophy,
+  Volume2,
+  VolumeX,
   Wand2,
   X,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   useCallback,
   useEffect,
@@ -33,6 +38,11 @@ import {
   type CapturedPhotoPayload,
 } from "./components/CameraCapture";
 import { Observability } from "./components/Observability";
+import {
+  getExplorerRank,
+  loadPassport,
+  type ExplorerPassportData,
+} from "./components/stage/ExplorerPassport";
 import { StageViewer } from "./components/StageViewer";
 import { useAudioPlayer } from "./hooks/useAudioPlayer";
 import { useMicStream } from "./hooks/useMicStream";
@@ -117,6 +127,22 @@ export function App() {
   const [cards, setCards] = useState<DidYouKnowCard[]>([]);
   const [muted, setMuted] = useState<boolean>(false);
   const [liveTranscript, setLiveTranscript] = useState<string>("");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [externalPassportOpen, setExternalPassportOpen] = useState<boolean>(false);
+  const [passportSummary, setPassportSummary] = useState<ExplorerPassportData>(
+    () => loadPassport(),
+  );
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileMenuOpen]);
 
   const didAutoLoadSampleRef = useRef<boolean>(false);
   const micPointerDownAtRef = useRef<number | null>(null);
@@ -534,23 +560,154 @@ export function App() {
     [prepareSpeechTurn, send, unlockAudio],
   );
 
-  return (
-    <div className="app-shell">
-      {/* Compact Arcade Top Navigation + Instant F13 World Switcher */}
-      <header className="top-bar">
-        <div className="brand">
-          <span className="brand-badge" aria-hidden="true">
-            <Sparkles size={16} />
-          </span>
-          <h1>Curious Minds</h1>
-          <span
-            className={`live-dot live-${connectionState}`}
-            title={connectionState}
+  const mobileRank = getExplorerRank(passportSummary.totalStars);
+
+  // ChatGPT-style Ask / Talk / Photo composer docked right below the canvas
+  const composerSlot = (
+    <div className="chatgpt-composer-bar" aria-label="Snap a photo or ask Buddy">
+      {previewUrl ? (
+        <div className="uploaded-thumb-pill">
+          <img
+            className="dock-thumb"
+            src={previewUrl}
+            alt="Uploaded photo preview"
+          />
+          <button
+            type="button"
+            className="thumb-clear-btn"
+            onClick={() => setPreviewUrl(null)}
+            aria-label="Clear uploaded photo preview"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      ) : null}
+
+      <CameraCapture
+        variant="composer-button"
+        disabled={connectionState !== "connected" || Boolean(liveStatusMessage)}
+        onCapture={handlePhotoCapture}
+        onError={(message) => setBuddyMessage(message)}
+      />
+
+      <form className="ask-dock-form" onSubmit={handleSubmitQuestion}>
+        {isMicSupported ? (
+          <button
+            type="button"
+            className={`btn-3d mic-talk-btn ${isRecording ? "is-recording" : "btn-3d-indigo"}`}
+            style={
+              isRecording
+                ? ({
+                    "--mic-level": audioLevel.toFixed(2),
+                  } as React.CSSProperties)
+                : undefined
+            }
+            disabled={micDisabled}
+            onPointerDown={handleMicPointerDown}
+            onPointerUp={handleMicPointerUp}
+            onPointerCancel={handleMicPointerCancel}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                if (micDisabled) return;
+                unlockAudio();
+                if (isRecording) {
+                  stopRecording();
+                } else {
+                  void startRecording(createTurnId());
+                }
+              }
+            }}
+            title={
+              isRecording
+                ? "Tap to finish & send your voice question"
+                : "Hold or tap to ask Buddy out loud!"
+            }
+            aria-label={
+              isRecording
+                ? "Stop recording and send question"
+                : "Hold or tap to ask Buddy out loud"
+            }
+            aria-pressed={isRecording}
+          >
+            {isRecording ? <Square size={15} /> : <Mic size={18} />}
+            <span>{isRecording ? "Done" : "Talk"}</span>
+          </button>
+        ) : null}
+
+        <input
+          type="text"
+          value={isRecording && liveTranscript ? liveTranscript : question}
+          maxLength={MAX_TEXT_LENGTH}
+          enterKeyHint="send"
+          autoComplete="off"
+          readOnly={isRecording}
+          onChange={(event) => setQuestion(event.target.value)}
+          placeholder={
+            isRecording
+              ? "🎙️ Listening... speak your question!"
+              : 'Ask anything to draw live! e.g. "How does a volcano work?"'
+          }
+          aria-label="Ask Buddy a question"
+        />
+
+        <div className="composer-demos-desktop">
+          <CameraCapture
+            variant="samples-popover"
+            disabled={connectionState !== "connected" || Boolean(liveStatusMessage)}
+            onCapture={handlePhotoCapture}
+            onError={(message) => setBuddyMessage(message)}
           />
         </div>
 
+        <button
+          type="submit"
+          className="btn-3d btn-3d-coral create-submit-btn"
+          disabled={
+            connectionState !== "connected" ||
+            isRecording ||
+            Boolean(liveStatusMessage) ||
+            !question.trim()
+          }
+          aria-label="Create interactive toy"
+        >
+          <Wand2 size={16} />
+          <span>Create</span>
+        </button>
+      </form>
+    </div>
+  );
+
+  return (
+    <div className={`app-shell ${view === "explore" ? "app-shell-studio" : ""}`}>
+      {/* Slim Single-Row Top Bar (Desktop Split Studio + Mobile Hamburger Header) */}
+      <header className="top-bar">
+        <div className="top-bar-left">
+          <button
+            type="button"
+            className="btn-3d btn-3d-white icon-only mobile-hamburger-btn"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Open menu"
+            aria-expanded={mobileMenuOpen}
+          >
+            <Menu size={20} />
+          </button>
+
+          <div className="brand">
+            <span className="brand-badge" aria-hidden="true">
+              <Sparkles size={15} />
+            </span>
+            <h1>Curious Minds</h1>
+            <span
+              className={`live-dot live-${connectionState}`}
+              title={connectionState}
+            />
+          </div>
+        </div>
+
+        {/* Desktop-only Center World Switcher */}
         {view === "explore" ? (
-          <div className="world-switcher-bar" aria-label="Quick F13 Worlds">
+          <div className="world-switcher-bar desktop-only-flex" aria-label="Quick F13 Worlds">
             {samples.map((sample) => (
               <button
                 key={sample.id}
@@ -563,179 +720,57 @@ export function App() {
                 <span>{sample.name.replace(/\s*\(.*\)/, "")}</span>
               </button>
             ))}
-
-            <label
-              className="world-pill upload-pill"
-              title="Drop any raw F13 .svg file"
-            >
-              <FolderUp size={14} />
-              <span>
-                {customSvgName ? customSvgName.slice(0, 12) : "Load .SVG"}
-              </span>
-              <input
-                type="file"
-                accept=".svg,image/svg+xml"
-                onChange={handleCustomSvgUpload}
-              />
-            </label>
-
-            <label
-              className="world-pill upload-pill"
-              title="Attach aligned X-Ray .png"
-            >
-              <ImagePlus size={14} />
-              <span>{customPhotoBase64 ? "PNG ✓" : "+ PNG"}</span>
-              <input
-                type="file"
-                accept="image/png"
-                onChange={handleCustomPhotoUpload}
-              />
-            </label>
-
-            {customSvgName ? (
-              <select
-                className="mini-select"
-                value={customMode}
-                onChange={(e) =>
-                  setCustomMode(e.target.value as ExperienceMode)
-                }
-                aria-label="Custom SVG mode"
-              >
-                <option value="xray">X-Ray</option>
-                <option value="diagram">Diagram</option>
-                <option value="doodle">Doodle</option>
-                <option value="map">Map</option>
-              </select>
-            ) : null}
           </div>
         ) : null}
 
-        <div className="top-controls">
-          <nav className="view-toggle" aria-label="Primary views">
-            <button
-              type="button"
-              className={view === "explore" ? "active" : ""}
-              onClick={() => setView("explore")}
-            >
-              Play
-            </button>
-            <button
-              type="button"
-              className={view === "observability" ? "active" : ""}
-              onClick={() => setView("observability")}
-            >
-              Metrics
-            </button>
-          </nav>
-        </div>
-      </header>
-
-      {lastError ? (
-        <div className="error-banner" role="status">
-          {lastError}
-        </div>
-      ) : null}
-
-      {view === "explore" ? (
-        <main className="playground-layout">
-          {/* Prominent Create / CameraCapture (Snap + Demo Photos) + Ask Dock */}
-          <section
-            className="create-hero-dock"
-            aria-label="Snap a photo or ask a question"
-          >
-            <div className="create-top-row">
-              {previewUrl ? (
-                <div className="uploaded-thumb-pill">
-                  <img
-                    className="dock-thumb"
-                    src={previewUrl}
-                    alt="Uploaded photo preview"
-                  />
-                  <button
-                    type="button"
-                    className="thumb-clear-btn"
-                    onClick={() => setPreviewUrl(null)}
-                    aria-label="Clear uploaded photo preview"
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              ) : null}
-
-              <form className="ask-dock-form" onSubmit={handleSubmitQuestion}>
-                {isMicSupported ? (
-                  <button
-                    type="button"
-                    className={`btn-3d mic-talk-btn ${isRecording ? "is-recording" : "btn-3d-indigo"}`}
-                    style={
-                      isRecording
-                        ? ({
-                            "--mic-level": audioLevel.toFixed(2),
-                          } as React.CSSProperties)
-                        : undefined
-                    }
-                    disabled={micDisabled}
-                    onPointerDown={handleMicPointerDown}
-                    onPointerUp={handleMicPointerUp}
-                    onPointerCancel={handleMicPointerCancel}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        if (micDisabled) return;
-                        unlockAudio();
-                        if (isRecording) {
-                          stopRecording();
-                        } else {
-                          void startRecording(createTurnId());
-                        }
+        {/* Desktop-only Right Controls (SVG/PNG Lab Popover + Log + Play/Metrics) */}
+        <div className="top-controls desktop-only-flex">
+          {view === "explore" ? (
+            <>
+              <details className="top-popover-drawer">
+                <summary title="Load custom F13 .SVG or aligned .PNG">
+                  <FolderUp size={15} />
+                  <span>{customSvgName ? customSvgName.slice(0, 10) : "SVG/PNG"}</span>
+                </summary>
+                <div className="top-popover-panel">
+                  <strong>Custom F13 Art Loader</strong>
+                  <label className="drawer-upload-btn">
+                    <FolderUp size={15} />
+                    <span>{customSvgName ? customSvgName : "Load raw .SVG file"}</span>
+                    <input
+                      type="file"
+                      accept=".svg,image/svg+xml"
+                      onChange={handleCustomSvgUpload}
+                    />
+                  </label>
+                  <label className="drawer-upload-btn">
+                    <ImagePlus size={15} />
+                    <span>
+                      {customPhotoBase64 ? "Aligned X-Ray .PNG ✓" : "Attach aligned .PNG"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/png"
+                      onChange={handleCustomPhotoUpload}
+                    />
+                  </label>
+                  {customSvgName ? (
+                    <select
+                      className="mini-select"
+                      value={customMode}
+                      onChange={(e) =>
+                        setCustomMode(e.target.value as ExperienceMode)
                       }
-                    }}
-                    title={
-                      isRecording
-                        ? "Tap to finish & send your voice question"
-                        : "Hold or tap to ask Buddy out loud!"
-                    }
-                    aria-label={
-                      isRecording
-                        ? "Stop recording and send question"
-                        : "Hold or tap to ask Buddy out loud"
-                    }
-                    aria-pressed={isRecording}
-                  >
-                    {isRecording ? <Square size={15} /> : <Mic size={18} />}
-                    <span>{isRecording ? "Done" : "Talk"}</span>
-                  </button>
-                ) : null}
-
-                <input
-                  type="text"
-                  value={isRecording && liveTranscript ? liveTranscript : question}
-                  maxLength={MAX_TEXT_LENGTH}
-                  enterKeyHint="send"
-                  autoComplete="off"
-                  readOnly={isRecording}
-                  onChange={(event) => setQuestion(event.target.value)}
-                  placeholder={
-                    isRecording
-                      ? "🎙️ Listening... speak your question!"
-                      : 'Ask anything to draw live! e.g. "How does a volcano work?" or "Show me a guitar"'
-                  }
-                  aria-label="Ask Buddy a question"
-                />
-                <button
-                  type="submit"
-                  className="btn-3d btn-3d-coral create-submit-btn"
-                  disabled={
-                    connectionState !== "connected" ||
-                    isRecording ||
-                    Boolean(liveStatusMessage) ||
-                    !question.trim()
-                  }
-                >
-                  <Wand2 size={16} />
-                  <span>Create Toy!</span>
-                </button>
-              </form>
+                      aria-label="Custom SVG mode"
+                    >
+                      <option value="xray">X-Ray Mode</option>
+                      <option value="diagram">Diagram Mode</option>
+                      <option value="doodle">Doodle Mode</option>
+                      <option value="map">Map Mode</option>
+                    </select>
+                  ) : null}
+                </div>
+              </details>
 
               <details className="pipeline-activity-drawer">
                 <summary title="View live Gemini & F13 pipeline timings">
@@ -756,16 +791,277 @@ export function App() {
                   )}
                 </div>
               </details>
-            </div>
+            </>
+          ) : null}
 
-            <CameraCapture
-              disabled={connectionState !== "connected" || Boolean(liveStatusMessage)}
-              onCapture={handlePhotoCapture}
-              onError={(message) => setBuddyMessage(message)}
-            />
-          </section>
+          <nav className="view-toggle" aria-label="Primary views">
+            <button
+              type="button"
+              className={view === "explore" ? "active" : ""}
+              onClick={() => setView("explore")}
+            >
+              Play
+            </button>
+            <button
+              type="button"
+              className={view === "observability" ? "active" : ""}
+              onClick={() => setView("observability")}
+            >
+              Metrics
+            </button>
+          </nav>
+        </div>
 
-          {/* Full-Bleed Hero Gamified Stage */}
+        {/* Mobile-only Right Quick Actions (Stars -> Trophies + Mute) */}
+        <div className="mobile-top-actions">
+          {view === "explore" ? (
+            <button
+              type="button"
+              className="mobile-star-btn"
+              onClick={() => setExternalPassportOpen(true)}
+              aria-label={`Open Trophy Book, ${passportSummary.totalStars} stars`}
+            >
+              <span>⭐</span>
+              <strong>{passportSummary.totalStars}</strong>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn-3d btn-3d-indigo compact-btn"
+              onClick={() => setView("explore")}
+            >
+              Back to Play
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn-3d btn-3d-white icon-only mobile-mute-btn"
+            onClick={() => setMuted((m) => !m)}
+            aria-label={muted ? "Unmute voice & sounds" : "Mute voice & sounds"}
+          >
+            {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+          </button>
+        </div>
+      </header>
+
+      {/* Mobile Slide-Over Hamburger Menu Drawer */}
+      <AnimatePresence>
+        {mobileMenuOpen ? (
+          <motion.div
+            className="mobile-drawer-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setMobileMenuOpen(false)}
+          >
+            <motion.aside
+              className="mobile-drawer-panel"
+              aria-label="Curious Minds Menu"
+              initial={{ x: "-100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "-100%" }}
+              transition={{ type: "spring", stiffness: 380, damping: 32 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mobile-drawer-head">
+                <div className="brand">
+                  <span className="brand-badge" aria-hidden="true">
+                    <Sparkles size={15} />
+                  </span>
+                  <strong>Curious Minds</strong>
+                </div>
+                <button
+                  type="button"
+                  className="passport-close"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Close menu"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="mobile-drawer-scroll">
+                {/* Explorer Rank & Trophy Book */}
+                <section className="drawer-section">
+                  <div className="drawer-section-title">EXPLORER</div>
+                  <div className="drawer-rank-box">
+                    <span className="rank-pill-emoji">{mobileRank.emoji}</span>
+                    <div className="rank-pill-text">
+                      <strong>
+                        Lv.{mobileRank.level} {mobileRank.name}
+                      </strong>
+                      <span className="rank-mini-bar">
+                        <span style={{ width: `${mobileRank.progressPct}%` }} />
+                      </span>
+                    </div>
+                    <strong className="drawer-stars-inline">
+                      ⭐ {passportSummary.totalStars}
+                    </strong>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-3d btn-3d-gold drawer-full-btn"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setView("explore");
+                      setExternalPassportOpen(true);
+                    }}
+                  >
+                    <Trophy size={16} />
+                    <span>Trophy Book ({passportSummary.badges.length})</span>
+                  </button>
+                </section>
+
+                {/* Switch Worlds */}
+                <section className="drawer-section">
+                  <div className="drawer-section-title">SWITCH WORLD</div>
+                  <div className="drawer-worlds-list">
+                    {samples.map((sample) => (
+                      <button
+                        key={sample.id}
+                        type="button"
+                        className={`world-pill drawer-world-btn ${activeSampleId === sample.id ? "active" : ""}`}
+                        onClick={() => {
+                          setView("explore");
+                          handleLoadSample(sample);
+                          setMobileMenuOpen(false);
+                        }}
+                        disabled={isHydrating}
+                      >
+                        <span>{sample.emoji}</span>
+                        <span>{sample.name.replace(/\s*\(.*\)/, "")}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                {/* Built-in Demo Photos */}
+                <section className="drawer-section">
+                  <div className="drawer-section-title">TRY A DEMO PHOTO</div>
+                  <CameraCapture
+                    variant="samples-grid"
+                    disabled={connectionState !== "connected" || Boolean(liveStatusMessage)}
+                    onCapture={(payload) => {
+                      setView("explore");
+                      handlePhotoCapture(payload);
+                    }}
+                    onError={(message) => setBuddyMessage(message)}
+                    onSampleSelected={() => setMobileMenuOpen(false)}
+                  />
+                </section>
+
+                {/* View Switcher */}
+                <section className="drawer-section">
+                  <div className="drawer-section-title">VIEW</div>
+                  <div className="view-toggle drawer-view-toggle">
+                    <button
+                      type="button"
+                      className={view === "explore" ? "active" : ""}
+                      onClick={() => {
+                        setView("explore");
+                        setMobileMenuOpen(false);
+                      }}
+                    >
+                      Play Studio
+                    </button>
+                    <button
+                      type="button"
+                      className={view === "observability" ? "active" : ""}
+                      onClick={() => {
+                        setView("observability");
+                        setMobileMenuOpen(false);
+                      }}
+                    >
+                      Metrics
+                    </button>
+                  </div>
+                </section>
+
+                {/* Dev Lab Tools (.SVG / + PNG) */}
+                <section className="drawer-section">
+                  <div className="drawer-section-title">CUSTOM F13 ART LAB</div>
+                  <div className="drawer-lab-row">
+                    <label className="drawer-upload-btn">
+                      <FolderUp size={15} />
+                      <span>{customSvgName ? customSvgName.slice(0, 14) : "Load .SVG"}</span>
+                      <input
+                        type="file"
+                        accept=".svg,image/svg+xml"
+                        onChange={(e) => {
+                          handleCustomSvgUpload(e);
+                          setMobileMenuOpen(false);
+                        }}
+                      />
+                    </label>
+                    <label className="drawer-upload-btn">
+                      <ImagePlus size={15} />
+                      <span>{customPhotoBase64 ? "PNG ✓" : "+ PNG"}</span>
+                      <input
+                        type="file"
+                        accept="image/png"
+                        onChange={(e) => {
+                          handleCustomPhotoUpload(e);
+                          setMobileMenuOpen(false);
+                        }}
+                      />
+                    </label>
+                  </div>
+                  {customSvgName ? (
+                    <select
+                      className="mini-select drawer-select"
+                      value={customMode}
+                      onChange={(e) =>
+                        setCustomMode(e.target.value as ExperienceMode)
+                      }
+                      aria-label="Custom SVG mode"
+                    >
+                      <option value="xray">X-Ray Mode</option>
+                      <option value="diagram">Diagram Mode</option>
+                      <option value="doodle">Doodle Mode</option>
+                      <option value="map">Map Mode</option>
+                    </select>
+                  ) : null}
+                </section>
+
+                {/* Pipeline Log */}
+                <section className="drawer-section">
+                  <details className="drawer-log-details">
+                    <summary>
+                      <Activity size={15} />
+                      <span>Live AI Pipeline Log</span>
+                      <span className="log-count">{stageLog.length}</span>
+                    </summary>
+                    {stageLog.length === 0 ? (
+                      <p className="muted">Waiting for your first turn...</p>
+                    ) : (
+                      <ul className="drawer-log-list">
+                        {stageLog.map((entry, idx) => (
+                          <li key={`${idx}-${entry}`}>{entry}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </details>
+                </section>
+
+                <div className="drawer-footer-badge">
+                  <span className="status-chip chip-safe">
+                    🔒 F13 Art 100% Untouched
+                  </span>
+                </div>
+              </div>
+            </motion.aside>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+
+      {lastError ? (
+        <div className="error-banner" role="status">
+          {lastError}
+        </div>
+      ) : null}
+
+      {view === "explore" ? (
+        <main className="playground-layout">
           <section className="hero-stage-shell">
             <StageViewer
               html={stageHtml}
@@ -785,19 +1081,13 @@ export function App() {
               onQuickPrompt={(prompt) => {
                 submitPrompt(prompt);
               }}
+              composerSlot={composerSlot}
+              didYouKnowCards={cards}
+              externalPassportOpen={externalPassportOpen}
+              onExternalPassportClose={() => setExternalPassportOpen(false)}
+              onPassportChange={setPassportSummary}
             />
           </section>
-
-          {cards.length > 0 ? (
-            <section className="did-you-know-strip">
-              {cards.map((card) => (
-                <div key={card.url} className="dyk-chip">
-                  <strong>💡 {card.title}</strong>
-                  <span>{card.snippet}</span>
-                </div>
-              ))}
-            </section>
-          ) : null}
         </main>
       ) : (
         <Observability sessionId={sessionId} models={models} />

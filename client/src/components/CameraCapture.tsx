@@ -1,5 +1,6 @@
+import { Camera, Images } from "lucide-react";
 import { MAX_IMAGE_BYTES } from "@curious-minds/shared";
-import { type ChangeEvent } from "react";
+import { useRef, type ChangeEvent } from "react";
 
 export interface SampleDemoPhoto {
   id: "bicycle" | "sunflower" | "rocket" | "dinosaur";
@@ -46,6 +47,8 @@ export interface CameraCaptureProps {
   disabled: boolean;
   onCapture: (payload: CapturedPhotoPayload) => void;
   onError: (message: string) => void;
+  variant?: "default" | "composer-button" | "samples-popover" | "samples-grid";
+  onSampleSelected?: () => void;
 }
 
 function renderSamplePhotoDataUrl(id: SampleDemoPhoto["id"]): string | null {
@@ -283,7 +286,11 @@ export function CameraCapture({
   disabled,
   onCapture,
   onError,
+  variant = "default",
+  onSampleSelected,
 }: CameraCaptureProps) {
+  const popoverRef = useRef<HTMLDetailsElement | null>(null);
+
   const handleFileUpload = (event: ChangeEvent<HTMLInputElement>): void => {
     const file = event.target.files?.[0];
     if (!file) {
@@ -345,7 +352,82 @@ export function CameraCapture({
       dataUrl,
       suggestedPrompt: sample.prompt,
     });
+    if (popoverRef.current) {
+      popoverRef.current.open = false;
+    }
+    onSampleSelected?.();
   };
+
+  if (variant === "composer-button") {
+    return (
+      <label
+        className={`btn-3d btn-3d-violet composer-cam-btn ${disabled ? "is-disabled" : ""}`}
+        title="Snap or upload a photo"
+        aria-label="Snap or upload a photo"
+      >
+        <Camera size={19} />
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          capture="environment"
+          disabled={disabled}
+          onChange={handleFileUpload}
+        />
+      </label>
+    );
+  }
+
+  if (variant === "samples-popover") {
+    return (
+      <details ref={popoverRef} className="demo-photos-popover">
+        <summary
+          className={`btn-3d btn-3d-white composer-demos-btn ${disabled ? "is-disabled" : ""}`}
+          title="Try a built-in demo photo (X-Ray or Doodle)"
+        >
+          <Images size={17} />
+          <span>Demos</span>
+        </summary>
+        <div className="demo-photos-menu" role="menu" aria-label="Built-in demo sample photos">
+          <div className="demo-menu-title">Try a Demo Photo</div>
+          {SAMPLE_DEMO_PHOTOS.map((sample) => (
+            <button
+              key={sample.id}
+              type="button"
+              className="demo-menu-item"
+              disabled={disabled}
+              onClick={() => handleSampleClick(sample)}
+            >
+              <span>{sample.label}</span>
+              <span className={`sample-mode-tag tag-${sample.modeTag.toLowerCase()}`}>
+                {sample.modeTag}
+              </span>
+            </button>
+          ))}
+        </div>
+      </details>
+    );
+  }
+
+  if (variant === "samples-grid") {
+    return (
+      <div className="drawer-samples-grid" aria-label="Built-in demo sample photos">
+        {SAMPLE_DEMO_PHOTOS.map((sample) => (
+          <button
+            key={sample.id}
+            type="button"
+            className="drawer-sample-card"
+            disabled={disabled}
+            onClick={() => handleSampleClick(sample)}
+          >
+            <strong>{sample.label}</strong>
+            <span className={`sample-mode-tag tag-${sample.modeTag.toLowerCase()}`}>
+              {sample.modeTag}
+            </span>
+          </button>
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div className="camera-capture">
