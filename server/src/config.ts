@@ -32,7 +32,7 @@ const EnvSchema = z.object({
   GEMINI_API_KEY: optionalString,
   GEMINI_MODEL_DEFAULT: z.preprocess(
     emptyToUndefined,
-    z.string().trim().min(1).default("gemini-2.5-flash"),
+    z.string().trim().min(1).default("gemini-3.8-flash"),
   ),
   GEMINI_MODEL_VISION: optionalString,
   GEMINI_MODEL_PLANNER: optionalString,

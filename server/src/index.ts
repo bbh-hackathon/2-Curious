@@ -6,15 +6,32 @@ import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import {
   ClientMessageSchema,
+  ExperienceModeSchema,
+  LanguageCodeSchema,
+  MAX_IMAGE_BASE64_LENGTH,
   MAX_IMAGE_BYTES,
+  MAX_TEXT_LENGTH,
   MAX_WS_PAYLOAD_BYTES,
   type ClientMessage,
   type MetricsResponse,
   type ServerMessage,
+  type StageRenderResponse,
 } from "@curious-minds/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { RawData, WebSocket } from "ws";
+import { z } from "zod";
+import { generateEspressoIllustration } from "./clients/espresso.js";
+import {
+  analyzePhotoWithVision,
+  answerPartTapFollowup,
+  planCuriosityTurn,
+  simplifyEspressoPrompt,
+  type VisionAnalysis,
+} from "./clients/gemini.js";
 import { config, getActiveModels } from "./config.js";
+import { getDevSampleById, getDevSamples } from "./dev-samples.js";
+import { generateStageBlueprint } from "./stage-blueprint.js";
+import { inspectSvgReadOnly } from "./svg-inspector.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST_DIR = path.resolve(__dirname, "../../client/dist");
@@ -22,6 +39,8 @@ const CLIENT_DIST_DIR = path.resolve(__dirname, "../../client/dist");
 interface ConnectionState {
   sessionId: string;
   preferredLanguage: string;
+  lastVision?: VisionAnalysis;
+  lastSubject?: string;
   controllers: Set<AbortController>;
   timers: Set<ReturnType<typeof setTimeout>>;
 }
@@ -57,6 +76,349 @@ function cleanupConnection(state: ConnectionState): void {
   state.timers.clear();
 }
 
+function trackController(state: ConnectionState): AbortController {
+  const controller = new AbortController();
+  state.controllers.add(controller);
+  return controller;
+}
+
+function releaseController(
+  state: ConnectionState,
+  controller: AbortController,
+): void {
+  state.controllers.delete(controller);
+}
+
+async function runPlanEspressoBlueprintPipeline(params: {
+  socket: WebSocket;
+  state: ConnectionState;
+  turnId: string;
+  question?: string;
+  vision?: VisionAnalysis;
+  language: string;
+  log: FastifyInstance["log"];
+}): Promise<void> {
+  const { socket, state, turnId, question, vision, language, log } = params;
+  const controller = trackController(state);
+
+  try {
+    if (!config.GEMINI_API_KEY || !config.ESPRESSO_API_KEY) {
+      sendFrame(socket, {
+        type: "error",
+        turnId,
+        stage: "planner",
+        message:
+          "Add GEMINI_API_KEY and ESPRESSO_API_KEY to .env to run live AI generation (or test the built-in samples above!).",
+        recoverable: true,
+      });
+      return;
+    }
+
+    // Step 1: Gemini Planner -> F13 Espresso prompt + mode + voiceIntro
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId,
+      stage: "planner",
+      state: "running",
+    });
+
+    const planned = await planCuriosityTurn({
+      question,
+      vision,
+      language,
+      signal: controller.signal,
+    });
+    const plan = planned.data;
+    state.lastSubject = plan.subject;
+
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId,
+      stage: "planner",
+      state: "completed",
+      latencyMs: planned.latencyMs,
+    });
+
+    sendFrame(socket, {
+      type: "plan.ready",
+      turnId,
+      mode: plan.mode,
+      espressoPrompt: plan.espressoPrompt,
+      language: plan.language,
+      voiceIntro: plan.voiceIntro,
+    });
+
+    // Step 2: Real F13 Espresso SVG (+ aligned X-Ray PNG when photo=true)
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId,
+      stage: "espresso",
+      state: "running",
+    });
+
+    const espressoResult = await generateEspressoIllustration({
+      prompt: plan.espressoPrompt,
+      labels: plan.labels,
+      language: plan.language,
+      photo: plan.photo,
+      signal: controller.signal,
+      simplifyPrompt: (failed) =>
+        simplifyEspressoPrompt(failed, controller.signal),
+    });
+
+    const inspection = inspectSvgReadOnly(espressoResult.svg, {
+      hasPhoto: Boolean(espressoResult.photoBase64),
+    });
+
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId,
+      stage: "espresso",
+      state: "completed",
+      latencyMs: espressoResult.latencyMs,
+    });
+
+    // Emit untouched F13 SVG + PNG immediately so the stage renders right away!
+    sendFrame(socket, {
+      type: "svg.raw",
+      turnId,
+      svg: espressoResult.svg,
+      photoBase64: espressoResult.photoBase64,
+      labels: inspection.labels.map((l) => l.text),
+    });
+
+    // Step 3: Post-F13 Gemini Gamified Stage Blueprint (non-destructive!)
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId,
+      stage: "blueprint",
+      state: "running",
+    });
+
+    const blueprintResult = await generateStageBlueprint({
+      svg: espressoResult.svg,
+      photoBase64: espressoResult.photoBase64,
+      mode: plan.mode,
+      subject: plan.subject,
+      question: question ?? vision?.suggestedQuestion,
+      language: plan.language,
+      signal: controller.signal,
+    });
+
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId,
+      stage: "blueprint",
+      state: "completed",
+      latencyMs: blueprintResult.latencyMs,
+    });
+
+    sendFrame(socket, {
+      type: "stage.blueprint",
+      turnId,
+      blueprint: blueprintResult.blueprint,
+      source: blueprintResult.source,
+      model: blueprintResult.model,
+    });
+  } catch (err) {
+    if (controller.signal.aborted) {
+      return;
+    }
+    log.error({ err, sessionId: state.sessionId, turnId }, "Live turn pipeline error");
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId,
+      stage: "pipeline",
+      state: "failed",
+    });
+    sendFrame(socket, {
+      type: "error",
+      turnId,
+      stage: "pipeline",
+      message:
+        err instanceof Error
+          ? `Oops! ${err.message}`
+          : "Something went wrong generating your interactive toy. Try again!",
+      recoverable: true,
+    });
+  } finally {
+    releaseController(state, controller);
+  }
+}
+
+async function handleImageCapture(
+  socket: WebSocket,
+  state: ConnectionState,
+  message: Extract<ClientMessage, { type: "image.capture" }>,
+  log: FastifyInstance["log"],
+): Promise<void> {
+  const decodedBytes = Buffer.byteLength(message.imageBase64, "base64");
+  if (decodedBytes > MAX_IMAGE_BYTES) {
+    sendFrame(socket, {
+      type: "error",
+      turnId: message.turnId,
+      stage: "vision",
+      message: "Image exceeds the 6 MB limit. Try a smaller photo!",
+      recoverable: true,
+    });
+    return;
+  }
+
+  if (!config.GEMINI_API_KEY) {
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId: message.turnId,
+      stage: "vision",
+      state: "completed",
+      latencyMs: 1,
+    });
+    sendFrame(socket, {
+      type: "vision.ready",
+      turnId: message.turnId,
+      mode: "xray",
+      subject: "Photo received",
+      summary: "Configure GEMINI_API_KEY & ESPRESSO_API_KEY to analyze live photos.",
+    });
+    return;
+  }
+
+  const controller = trackController(state);
+  try {
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId: message.turnId,
+      stage: "vision",
+      state: "running",
+    });
+
+    const visionRes = await analyzePhotoWithVision({
+      imageBase64: message.imageBase64,
+      mimeType: message.mimeType,
+      language: state.preferredLanguage,
+      signal: controller.signal,
+    });
+
+    state.lastVision = visionRes.data;
+    state.lastSubject = visionRes.data.subject;
+
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId: message.turnId,
+      stage: "vision",
+      state: "completed",
+      latencyMs: visionRes.latencyMs,
+    });
+
+    sendFrame(socket, {
+      type: "vision.ready",
+      turnId: message.turnId,
+      mode: visionRes.data.mode,
+      subject: visionRes.data.subject,
+      summary: visionRes.data.summary,
+    });
+
+    releaseController(state, controller);
+
+    // Automatically turn the snapped photo into an interactive F13 + Gemini game!
+    await runPlanEspressoBlueprintPipeline({
+      socket,
+      state,
+      turnId: message.turnId,
+      vision: visionRes.data,
+      question: visionRes.data.suggestedQuestion,
+      language: state.preferredLanguage,
+      log,
+    });
+  } catch (err) {
+    releaseController(state, controller);
+    if (controller.signal.aborted) {
+      return;
+    }
+    log.error({ err, sessionId: state.sessionId }, "Gemini Vision failed");
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId: message.turnId,
+      stage: "vision",
+      state: "failed",
+    });
+    sendFrame(socket, {
+      type: "error",
+      turnId: message.turnId,
+      stage: "vision",
+      message:
+        err instanceof Error
+          ? `Vision hiccup: ${err.message}`
+          : "Could not recognize that photo — try another shot!",
+      recoverable: true,
+    });
+  }
+}
+
+async function handlePartTap(
+  socket: WebSocket,
+  state: ConnectionState,
+  message: Extract<ClientMessage, { type: "part.tap" }>,
+  log: FastifyInstance["log"],
+): Promise<void> {
+  if (!config.GEMINI_API_KEY) {
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId: message.turnId,
+      stage: "followup",
+      state: "completed",
+      latencyMs: 1,
+    });
+    sendFrame(socket, { type: "tts.done", turnId: message.turnId });
+    return;
+  }
+
+  const controller = trackController(state);
+  try {
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId: message.turnId,
+      stage: "followup",
+      state: "running",
+    });
+
+    const followup = await answerPartTapFollowup({
+      label: message.label,
+      context: message.context,
+      subject: state.lastSubject,
+      language: state.preferredLanguage,
+      signal: controller.signal,
+    });
+
+    sendFrame(socket, {
+      type: "stage.status",
+      turnId: message.turnId,
+      stage: "followup",
+      state: "completed",
+      latencyMs: followup.latencyMs,
+    });
+
+    sendFrame(socket, {
+      type: "plan.ready",
+      turnId: message.turnId,
+      mode: state.lastVision?.mode ?? "xray",
+      espressoPrompt: message.label,
+      language: state.preferredLanguage,
+      voiceIntro: followup.text,
+    });
+
+    sendFrame(socket, {
+      type: "tts.done",
+      turnId: message.turnId,
+    });
+  } catch (err) {
+    if (!controller.signal.aborted) {
+      log.warn({ err, label: message.label }, "Follow-up failed");
+    }
+  } finally {
+    releaseController(state, controller);
+  }
+}
+
 function handleClientMessage(
   socket: WebSocket,
   state: ConnectionState,
@@ -80,52 +442,20 @@ function handleClientMessage(
     }
 
     case "image.capture": {
-      const decodedBytes = Buffer.byteLength(message.imageBase64, "base64");
-      if (decodedBytes > MAX_IMAGE_BYTES) {
-        sendFrame(socket, {
-          type: "error",
-          turnId: message.turnId,
-          stage: "vision",
-          message: "Image exceeds the 6 MB limit. Try a smaller photo!",
-          recoverable: true,
-        });
-        return;
-      }
-
-      sendFrame(socket, {
-        type: "stage.status",
-        turnId: message.turnId,
-        stage: "vision",
-        state: "completed",
-        latencyMs: 1,
-      });
-      sendFrame(socket, {
-        type: "vision.ready",
-        turnId: message.turnId,
-        mode: "xray",
-        subject: "Photo received (Milestone 1 skeleton)",
-        summary:
-          "Photo capture is connected! Gemini Vision recognition arrives in Milestone 2.",
-      });
+      void handleImageCapture(socket, state, message, log);
       return;
     }
 
     case "text.query": {
       const language = message.language ?? state.preferredLanguage;
-      sendFrame(socket, {
-        type: "stage.status",
+      void runPlanEspressoBlueprintPipeline({
+        socket,
+        state,
         turnId: message.turnId,
-        stage: "planner",
-        state: "completed",
-        latencyMs: 1,
-      });
-      sendFrame(socket, {
-        type: "plan.ready",
-        turnId: message.turnId,
-        mode: "diagram",
-        espressoPrompt: message.text,
+        question: message.text,
+        vision: state.lastVision,
         language,
-        voiceIntro: `Great question! You asked: "${message.text}". The AI illustration pipeline is coming next in Milestone 2!`,
+        log,
       });
       return;
     }
@@ -156,28 +486,14 @@ function handleClientMessage(
         turnId: message.turnId,
         stage: "asr",
         message:
-          "Gradium live voice streaming will be enabled in Milestone 3. Use the text box below in the meantime!",
+          "Gradium live voice streaming will be enabled in Milestone 3. Use the Ask bar or Photo Snap right now!",
         recoverable: true,
       });
       return;
     }
 
     case "part.tap": {
-      sendFrame(socket, {
-        type: "stage.status",
-        turnId: message.turnId,
-        stage: "followup",
-        state: "completed",
-        latencyMs: 1,
-      });
-      sendFrame(socket, {
-        type: "tts.done",
-        turnId: message.turnId,
-      });
-      log.debug(
-        { sessionId: state.sessionId, label: message.label },
-        "Received part.tap in skeleton mode",
-      );
+      void handlePartTap(socket, state, message, log);
       return;
     }
 
@@ -195,8 +511,19 @@ function handleClientMessage(
   }
 }
 
+const StageRenderRequestSchema = z.object({
+  sampleId: z.string().trim().min(1).max(128).optional(),
+  svg: z.string().min(10).max(2 * 1024 * 1024).optional(),
+  photoBase64: z.string().max(MAX_IMAGE_BASE64_LENGTH).optional(),
+  mode: ExperienceModeSchema.optional(),
+  subject: z.string().trim().min(1).max(200).optional(),
+  question: z.string().trim().max(MAX_TEXT_LENGTH).optional(),
+  language: LanguageCodeSchema.optional(),
+});
+
 export async function buildServer(): Promise<FastifyInstance> {
   const app = Fastify({
+    bodyLimit: MAX_WS_PAYLOAD_BYTES,
     logger: {
       level: config.NODE_ENV === "production" ? "info" : "debug",
     },
@@ -216,6 +543,13 @@ export async function buildServer(): Promise<FastifyInstance> {
       timestamp: new Date().toISOString(),
       uptimeSeconds: Math.round(process.uptime()),
       models: getActiveModels(),
+      partners: {
+        gemini: Boolean(config.GEMINI_API_KEY),
+        espresso: Boolean(config.ESPRESSO_API_KEY),
+        gradium: Boolean(config.GRADIUM_API_KEY),
+        tavily: Boolean(config.TAVILY_API_KEY),
+        clickhouse: Boolean(config.CLICKHOUSE_URL),
+      },
     };
   });
 
@@ -229,6 +563,64 @@ export async function buildServer(): Promise<FastifyInstance> {
       recentTurns: [],
       models: getActiveModels(),
     };
+  });
+
+  app.get("/api/stage/samples", async () => {
+    return {
+      samples: getDevSamples().map((sample) => sample.meta),
+      geminiConfigured: Boolean(config.GEMINI_API_KEY),
+      espressoConfigured: Boolean(config.ESPRESSO_API_KEY),
+      html5Model: getActiveModels().html5,
+    };
+  });
+
+  app.post("/api/stage/render", async (req, reply) => {
+    const parsed = StageRenderRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: parsed.error.issues[0]?.message ?? "Invalid stage render payload",
+      });
+    }
+
+    const body = parsed.data;
+    const sample = body.sampleId ? getDevSampleById(body.sampleId) : undefined;
+    if (body.sampleId && !sample) {
+      return reply.code(404).send({ error: `Unknown sampleId: ${body.sampleId}` });
+    }
+
+    const svg = body.svg ?? sample?.svg;
+    if (!svg) {
+      return reply.code(400).send({
+        error: "Provide either `sampleId` or raw F13 `svg` content.",
+      });
+    }
+
+    const photoBase64 = body.photoBase64 ?? sample?.photoBase64;
+    const mode = body.mode ?? sample?.meta.mode ?? "xray";
+    const subject = body.subject ?? sample?.subject ?? "Curious Object";
+    const question = body.question ?? sample?.meta.defaultQuestion;
+    const language = body.language ?? "en";
+
+    const result = await generateStageBlueprint({
+      svg,
+      photoBase64,
+      mode,
+      subject,
+      question,
+      language,
+    });
+
+    const responsePayload: StageRenderResponse = {
+      svg,
+      photoBase64,
+      inspection: result.inspection,
+      blueprint: result.blueprint,
+      source: result.source,
+      model: result.model,
+      latencyMs: result.latencyMs,
+    };
+
+    return responsePayload;
   });
 
   app.get("/ws", { websocket: true }, (socket, req) => {

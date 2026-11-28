@@ -219,6 +219,160 @@ const Html5ReadyMessageSchema = z.object({
   fallbackLabels: z.array(z.string()),
 });
 
+// ============================================================================
+// Non-Destructive Gamified Stage Blueprint (Post-F13 -> Gemini -> WebApp)
+// ============================================================================
+
+export const StageParticlePresetSchema = z.enum([
+  "sparkles",
+  "flames",
+  "bubbles",
+  "rain",
+  "snow",
+  "stars",
+  "confetti",
+]);
+export type StageParticlePreset = z.infer<typeof StageParticlePresetSchema>;
+
+export const StageAnimationCueSchema = z.enum([
+  "bounce",
+  "float",
+  "wiggle",
+  "launch",
+  "pulse",
+  "spin",
+]);
+export type StageAnimationCue = z.infer<typeof StageAnimationCueSchema>;
+
+export const StageSoundCueSchema = z.enum([
+  "pop",
+  "sparkle",
+  "chime",
+  "whoosh",
+  "boing",
+]);
+export type StageSoundCue = z.infer<typeof StageSoundCueSchema>;
+
+export const SvgLabelItemSchema = z.object({
+  index: z.number().int().nonnegative(),
+  text: z.string().min(1),
+  x: z.number().optional(),
+  y: z.number().optional(),
+});
+export type SvgLabelItem = z.infer<typeof SvgLabelItemSchema>;
+
+export const SvgInspectionSummarySchema = z.object({
+  viewBox: z.string().optional(),
+  width: z.number().positive().optional(),
+  height: z.number().positive().optional(),
+  labels: z.array(SvgLabelItemSchema),
+  groupIds: z.array(z.string()),
+  byteLength: z.number().int().nonnegative(),
+  hasPhoto: z.boolean(),
+});
+export type SvgInspectionSummary = z.infer<typeof SvgInspectionSummarySchema>;
+
+export const StageHotspotSchema = z.object({
+  id: z.string().min(1),
+  labelText: z.string().min(1),
+  title: z.string().min(1),
+  emoji: z.string().min(1),
+  explanation: z.string().min(1),
+  funFact: z.string().min(1),
+  quizClue: z.string().min(1),
+  soundCue: StageSoundCueSchema.default("pop"),
+});
+export type StageHotspot = z.infer<typeof StageHotspotSchema>;
+
+export const StageTourStepSchema = z.object({
+  hotspotId: z.string().min(1),
+  labelText: z.string().min(1),
+  headline: z.string().min(1),
+  narration: z.string().min(1),
+});
+export type StageTourStep = z.infer<typeof StageTourStepSchema>;
+
+export const StageQuizQuestionSchema = z.object({
+  id: z.string().min(1),
+  targetLabelText: z.string().min(1),
+  question: z.string().min(1),
+  hint: z.string().min(1),
+  celebration: z.string().min(1),
+});
+export type StageQuizQuestion = z.infer<typeof StageQuizQuestionSchema>;
+
+export const StageToyActionSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  emoji: z.string().min(1),
+  particlePreset: StageParticlePresetSchema,
+  animation: StageAnimationCueSchema,
+  message: z.string().min(1),
+});
+export type StageToyAction = z.infer<typeof StageToyActionSchema>;
+
+export const StageBadgeSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  emoji: z.string().min(1),
+  description: z.string().min(1),
+  unlockType: z.enum([
+    "discover_half",
+    "discover_all",
+    "quiz_ace",
+    "xray_pro",
+    "trace_artist",
+  ]),
+});
+export type StageBadge = z.infer<typeof StageBadgeSchema>;
+
+export const StageBlueprintSchema = z.object({
+  title: z.string().min(1),
+  subtitle: z.string().min(1),
+  storyHook: z.string().min(1),
+  mode: ExperienceModeSchema,
+  language: LanguageCodeSchema,
+  accentColor: z.string().min(4).max(32),
+  secondaryColor: z.string().min(4).max(32),
+  ambientParticles: StageParticlePresetSchema,
+  hotspots: z.array(StageHotspotSchema),
+  tourSteps: z.array(StageTourStepSchema),
+  quizQuestions: z.array(StageQuizQuestionSchema),
+  toyActions: z.array(StageToyActionSchema),
+  badges: z.array(StageBadgeSchema),
+});
+export type StageBlueprint = z.infer<typeof StageBlueprintSchema>;
+
+const StageBlueprintMessageSchema = z.object({
+  type: z.literal("stage.blueprint"),
+  turnId: z.string().min(1),
+  blueprint: StageBlueprintSchema,
+  source: z.enum(["gemini", "fallback"]),
+  model: z.string().min(1),
+});
+
+export const StageSampleMetaSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  emoji: z.string().min(1),
+  mode: ExperienceModeSchema,
+  description: z.string().min(1),
+  hasPhoto: z.boolean(),
+  defaultQuestion: z.string().min(1),
+});
+export type StageSampleMeta = z.infer<typeof StageSampleMetaSchema>;
+
+export const StageRenderResponseSchema = z.object({
+  svg: z.string().min(1),
+  photoBase64: z.string().optional(),
+  inspection: SvgInspectionSummarySchema,
+  blueprint: StageBlueprintSchema,
+  source: z.enum(["gemini", "fallback"]),
+  model: z.string().min(1),
+  latencyMs: z.number().nonnegative(),
+});
+export type StageRenderResponse = z.infer<typeof StageRenderResponseSchema>;
+
 const ErrorMessageSchema = z.object({
   type: z.literal("error"),
   turnId: z.string().optional(),
@@ -240,6 +394,7 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
   TavilyFactsMessageSchema,
   SvgRawMessageSchema,
   Html5ReadyMessageSchema,
+  StageBlueprintMessageSchema,
   ErrorMessageSchema,
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;
