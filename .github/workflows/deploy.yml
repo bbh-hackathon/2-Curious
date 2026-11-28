@@ -19,7 +19,7 @@ env:
 
 jobs:
   verify:
-    name: Typecheck & Build
+    name: Typecheck, Test & Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -36,6 +36,9 @@ jobs:
 
       - name: Typecheck workspaces
         run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
 
       - name: Build workspaces
         run: npm run build
