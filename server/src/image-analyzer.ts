@@ -383,6 +383,10 @@ function parseJsonResponse(
 // Public Pure Helpers & Prompt Builders
 // ============================================================================
 
+export function supportsThinkingConfig(model: string): boolean {
+  return !/-lite/i.test(model);
+}
+
 export function sanitizeEspressoPrompt(
   raw: string,
   fallbackSubject?: string,
@@ -490,7 +494,9 @@ export async function analyzeRealWorldImage(
     config: {
       responseMimeType: "application/json",
       responseJsonSchema: REAL_WORLD_ANALYSIS_JSON_SCHEMA,
-      thinkingConfig: { thinkingBudget: 0 },
+      ...(supportsThinkingConfig(model)
+        ? { thinkingConfig: { thinkingBudget: 0 } }
+        : {}),
       temperature: 0.2,
       abortSignal: input.signal,
     },
@@ -604,8 +610,9 @@ export async function generateQuickPhotoReaction(
     config: {
       responseMimeType: "application/json",
       responseJsonSchema: QUICK_REACTION_JSON_SCHEMA,
-      thinkingConfig: { thinkingBudget: 0 },
-      maxOutputTokens: 120,
+      ...(supportsThinkingConfig(model)
+        ? { thinkingConfig: { thinkingBudget: 0 } }
+        : {}),
       temperature: 0.6,
       abortSignal: input.signal,
     },

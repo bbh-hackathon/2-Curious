@@ -11,6 +11,7 @@ import {
   buildRealWorldObjectPrompt,
   generateQuickPhotoReaction,
   sanitizeEspressoPrompt,
+  supportsThinkingConfig,
 } from "./image-analyzer.js";
 
 const SAMPLE_IMAGE_BASE64 = Buffer.from("fake-photo-payload").toString(
@@ -719,10 +720,11 @@ describe("generateQuickPhotoReaction", () => {
     expect(call?.config).toMatchObject({
       responseMimeType: "application/json",
       thinkingConfig: { thinkingBudget: 0 },
-      maxOutputTokens: 120,
       temperature: 0.6,
       abortSignal: controller.signal,
     });
+    expect(call?.config?.maxOutputTokens).toBeUndefined();
+    expect(call?.config).not.toHaveProperty("maxOutputTokens");
 
     expect(result.model).toBe("gemini-fast-vision");
     expect(result.latencyMs).toBeGreaterThanOrEqual(0);
@@ -765,4 +767,85 @@ describe("generateQuickPhotoReaction", () => {
       ),
     ).rejects.toBeInstanceOf(ZodError);
   });
+});
+
+describe("Gemini model thinkingConfig compatibility", () => {
+  it("identifies -lite models case-insensitively via supportsThinkingConfig", () => {
+    expect(supportsThinkingConfig("gemini-3.8-flash")).toBe(true);
+    expect(supportsThinkingConfig("gemini-4-hydrogen")).toBe(true);
+    expect(supportsThinkingConfig("gemini-4-neon")).toBe(true);
+    expect(supportsThinkingConfig("gemini-3.5-flash-lite")).toBe(false);
+    expect(supportsThinkingConfig("GEMINI-3.5-FLASH-LITE")).toBe(false);
+    expect(supportsThinkingConfig("gemini-2.5-flash-lite-preview")).toBe(false);
+  });
+
+  it.each(["gemini-3.8-flash", "gemini-4-hydrogen"])(
+    "includes thinkingConfig: { thinkingBudget: 0 } for standard model %s in both analyzer functions",
+    async (model) => {
+      const precisionMock = createMockGenerateContent(
+        JSON.stringify(makeRawAnalysis()),
+      );
+      await analyzeRealWorldImage(
+        { imageBase64: SAMPLE_IMAGE_BASE64, mimeType: "image/jpeg" },
+        { generateContent: precisionMock, model },
+      );
+
+      expect(precisionMock.mock.calls[0]?.[0]?.config).toMatchObject({
+        thinkingConfig: { thinkingBudget: 0 },
+      });
+
+      const quickMock = createMockGenerateContent(
+        JSON.stringify({
+          roughTopic: "cool bike",
+          spokenReaction: "Whoa, that looks like a super speedy bicycle!",
+        }),
+      );
+      await generateQuickPhotoReaction(
+        { imageBase64: SAMPLE_IMAGE_BASE64, mimeType: "image/jpeg" },
+        { generateContent: quickMock, model },
+      );
+
+      const quickConfig = quickMock.mock.calls[0]?.[0]?.config;
+      expect(quickConfig).toMatchObject({
+        thinkingConfig: { thinkingBudget: 0 },
+      });
+      expect(quickConfig?.maxOutputTokens).toBeUndefined();
+      expect(quickConfig).not.toHaveProperty("maxOutputTokens");
+    },
+  );
+
+  it.each(["gemini-3.5-flash-lite", "GEMINI-3.5-FLASH-LITE"])(
+    "omits thinkingConfig completely for -lite model %s in both analyzer functions",
+    async (model) => {
+      const precisionMock = createMockGenerateContent(
+        JSON.stringify(makeRawAnalysis()),
+      );
+      await analyzeRealWorldImage(
+        { imageBase64: SAMPLE_IMAGE_BASE64, mimeType: "image/jpeg" },
+        { generateContent: precisionMock, model },
+      );
+
+      const precisionConfig = precisionMock.mock.calls[0]?.[0]?.config;
+      expect(precisionConfig).toBeDefined();
+      expect(precisionConfig).not.toHaveProperty("thinkingConfig");
+      expect(precisionConfig?.thinkingConfig).toBeUndefined();
+
+      const quickMock = createMockGenerateContent(
+        JSON.stringify({
+          roughTopic: "neat gadget",
+          spokenReaction: "Ooh, what a cool gizmo! Let me take a closer look!",
+        }),
+      );
+      await generateQuickPhotoReaction(
+        { imageBase64: SAMPLE_IMAGE_BASE64, mimeType: "image/jpeg" },
+        { generateContent: quickMock, model },
+      );
+
+      const quickConfig = quickMock.mock.calls[0]?.[0]?.config;
+      expect(quickConfig).toBeDefined();
+      expect(quickConfig).not.toHaveProperty("thinkingConfig");
+      expect(quickConfig?.thinkingConfig).toBeUndefined();
+      expect(quickConfig).not.toHaveProperty("maxOutputTokens");
+    },
+  );
 });

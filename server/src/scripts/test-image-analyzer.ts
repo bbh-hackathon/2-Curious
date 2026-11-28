@@ -60,6 +60,7 @@ interface CliOptions {
   espresso: boolean;
   outDir: string;
   model?: string;
+  quickModel?: string;
   threshold: number;
 }
 
@@ -124,6 +125,7 @@ function printUsage(): void {
     '  --espresso            Generate F13 Espresso SVG (+ PNG) when analysis status is "ok"',
     `  --out <dir>           Directory for saved .svg/.png artifacts (default: ${DEFAULT_OUT_DIR})`,
     `  --model <id>          Override Gemini model ID (default: ${defaultModel})`,
+    `  --quick-model <id>    Override Gemini model ID for --quick reaction (default: --model or ${defaultModel})`,
     `  --threshold <0..1>    Confidence retake threshold in [0, 1] (default: ${DEFAULT_THRESHOLD})`,
     "  -h, --help            Show this help message and exit",
     "",
@@ -144,6 +146,7 @@ function printUsage(): void {
     "",
     "Examples:",
     "  npm run test:vision -w server -- ./photos/bike.jpg --quick",
+    "  npm run test:vision -w server -- ./photos/bike.jpg --quick --quick-model gemini-3.5-flash-lite --model gemini-4-hydrogen",
     '  npm run test:vision -w server -- ./photos/desk.jpg --context "the yellow cup" --quick --espresso',
     "  npm run test:vision -w server -- --manifest ./photos/manifest.json --quick --espresso --threshold 0.45",
   ];
@@ -165,6 +168,7 @@ function parseCliArgs(argv: string[]): CliOptions {
         espresso: { type: "boolean", default: false },
         out: { type: "string" },
         model: { type: "string" },
+        "quick-model": { type: "string" },
         threshold: { type: "string" },
       },
     });
@@ -202,6 +206,17 @@ function parseCliArgs(argv: string[]): CliOptions {
     throw new CliUsageError("--model requires a non-empty model ID.");
   }
 
+  const quickModelRaw =
+    typeof values["quick-model"] === "string"
+      ? values["quick-model"].trim()
+      : undefined;
+  if (
+    values["quick-model"] !== undefined &&
+    (!quickModelRaw || quickModelRaw.length === 0)
+  ) {
+    throw new CliUsageError("--quick-model requires a non-empty model ID.");
+  }
+
   let threshold = DEFAULT_THRESHOLD;
   if (typeof values.threshold === "string") {
     const trimmed = values.threshold.trim();
@@ -235,6 +250,7 @@ function parseCliArgs(argv: string[]): CliOptions {
       espresso: values.espresso === true,
       outDir: outRaw,
       model: modelRaw,
+      quickModel: quickModelRaw,
       threshold,
     };
   }
@@ -259,6 +275,7 @@ function parseCliArgs(argv: string[]): CliOptions {
     espresso: values.espresso === true,
     outDir: outRaw,
     model: modelRaw,
+    quickModel: quickModelRaw,
     threshold,
   };
 }
@@ -620,6 +637,32 @@ function printEspressoOutcome(outcome: EspressoOutcome): void {
   console.log(`Saved PNG:    ${outcome.pngPath ?? "(none returned by F13)"}`);
 }
 
+function resolveRunModels(options: CliOptions): {
+  precisionDeps: ImageAnalyzerDeps | undefined;
+  resolvedPrecisionModel: string;
+  quickDeps: ImageAnalyzerDeps | undefined;
+  resolvedQuickModel: string;
+} {
+  const defaultModel = getModelForStage("vision");
+  const precisionDeps: ImageAnalyzerDeps | undefined = options.model
+    ? { model: options.model }
+    : undefined;
+  const resolvedPrecisionModel = options.model ?? defaultModel;
+
+  const effectiveQuickModel = options.quickModel ?? options.model;
+  const quickDeps: ImageAnalyzerDeps | undefined = effectiveQuickModel
+    ? { model: effectiveQuickModel }
+    : undefined;
+  const resolvedQuickModel = effectiveQuickModel ?? defaultModel;
+
+  return {
+    precisionDeps,
+    resolvedPrecisionModel,
+    quickDeps,
+    resolvedQuickModel,
+  };
+}
+
 // ============================================================================
 // Single-Photo Mode
 // ============================================================================
@@ -632,15 +675,24 @@ async function runSinglePhotoMode(options: CliOptions): Promise<boolean> {
   const loaded = await loadImageFile(options.imagePath);
   assertRequiredApiKeys(options);
 
-  const deps: ImageAnalyzerDeps | undefined = options.model
-    ? { model: options.model }
-    : undefined;
-  const resolvedModel = options.model ?? getModelForStage("vision");
+  const {
+    precisionDeps,
+    resolvedPrecisionModel,
+    quickDeps,
+    resolvedQuickModel,
+  } = resolveRunModels(options);
 
   console.log("=== Single-Photo Vision Test ===");
   console.log(`File:         ${loaded.resolvedPath}`);
   console.log(`MIME / Size:  ${loaded.mimeType} (${formatKb(loaded.byteLength)})`);
-  console.log(`Model:        ${resolvedModel}`);
+  console.log(`Model:        ${resolvedPrecisionModel}`);
+  if (options.quick) {
+    const splitNote =
+      resolvedQuickModel !== resolvedPrecisionModel
+        ? " (split override)"
+        : " (same as precision)";
+    console.log(`Quick model:  ${resolvedQuickModel}${splitNote}`);
+  }
   console.log(`Threshold:    ${options.threshold}`);
   if (options.context !== undefined) {
     console.log(`Context:      "${options.context}"`);
@@ -651,13 +703,15 @@ async function runSinglePhotoMode(options: CliOptions): Promise<boolean> {
   console.log("");
 
   let quickResult: QuickPhotoReactionResult | undefined;
-  let analysisResult: AnalyzeRealWorldImageResult;
+  let quickError: string | undefined;
+  let analysisResult: AnalyzeRealWorldImageResult | undefined;
+  let analysisError: string | undefined;
 
   if (options.quick) {
-    const [quick, analysis] = await Promise.all([
+    const [quickSettled, analysisSettled] = await Promise.allSettled([
       generateQuickPhotoReaction(
         { imageBase64: loaded.imageBase64, mimeType: loaded.mimeType },
-        deps,
+        quickDeps,
       ),
       analyzeRealWorldImage(
         {
@@ -666,26 +720,47 @@ async function runSinglePhotoMode(options: CliOptions): Promise<boolean> {
           context: options.context,
           retakeThreshold: options.threshold,
         },
-        deps,
+        precisionDeps,
       ),
     ]);
-    quickResult = quick;
-    analysisResult = analysis;
 
-    const quickTargetStatus =
-      quickResult.latencyMs <= QUICK_LATENCY_TARGET_MS
-        ? `PASS <= ${QUICK_LATENCY_TARGET_MS} ms`
-        : `SLOW > ${QUICK_LATENCY_TARGET_MS} ms`;
+    if (quickSettled.status === "fulfilled") {
+      quickResult = quickSettled.value;
+    } else {
+      quickError =
+        quickSettled.reason instanceof Error
+          ? quickSettled.reason.message
+          : String(quickSettled.reason);
+    }
 
-    const leftLines = [
-      `Latency: ${formatMs(quickResult.latencyMs)} (${quickTargetStatus})`,
-      `Model:   ${quickResult.model}`,
-      `Topic:   ${quickResult.data.roughTopic}`,
-      `Spoken:  "${quickResult.data.spokenReaction}"`,
-    ];
+    if (analysisSettled.status === "fulfilled") {
+      analysisResult = analysisSettled.value;
+    } else {
+      analysisError =
+        analysisSettled.reason instanceof Error
+          ? analysisSettled.reason.message
+          : String(analysisSettled.reason);
+    }
 
-    const rightLines =
-      analysisResult.data.status === "ok"
+    const leftLines = quickResult
+      ? [
+          `Latency: ${formatMs(quickResult.latencyMs)} (${
+            quickResult.latencyMs <= QUICK_LATENCY_TARGET_MS
+              ? `PASS <= ${QUICK_LATENCY_TARGET_MS} ms`
+              : `SLOW > ${QUICK_LATENCY_TARGET_MS} ms`
+          })`,
+          `Model:   ${quickResult.model}`,
+          `Topic:   ${quickResult.data.roughTopic}`,
+          `Spoken:  "${quickResult.data.spokenReaction}"`,
+        ]
+      : [
+          `Status:  ERROR`,
+          `Model:   ${resolvedQuickModel}`,
+          `Error:   ${quickError ?? "Unknown error"}`,
+        ];
+
+    const rightLines = analysisResult
+      ? analysisResult.data.status === "ok"
         ? [
             `Latency: ${formatMs(analysisResult.latencyMs)}`,
             `Model:   ${analysisResult.model}`,
@@ -700,7 +775,12 @@ async function runSinglePhotoMode(options: CliOptions): Promise<boolean> {
             `Status:  RETAKE NEEDED (conf ${analysisResult.data.confidence.toFixed(2)})`,
             `Reason:  ${analysisResult.data.retakeReason}`,
             `Message: "${analysisResult.data.retakeMessage}"`,
-          ];
+          ]
+      : [
+          `Status:  ERROR`,
+          `Model:   ${resolvedPrecisionModel}`,
+          `Error:   ${analysisError ?? "Unknown error"}`,
+        ];
 
     console.log(
       renderTwoColumnBox(
@@ -718,8 +798,27 @@ async function runSinglePhotoMode(options: CliOptions): Promise<boolean> {
         context: options.context,
         retakeThreshold: options.threshold,
       },
-      deps,
+      precisionDeps,
     );
+  }
+
+  if (!analysisResult) {
+    console.log("\n=== Precision Analysis Details ===");
+    console.log(`Status:           ERROR`);
+    console.log(`Model:            ${resolvedPrecisionModel}`);
+    console.log(`Error:            ${analysisError ?? "Unknown error"}`);
+    if (quickError) {
+      console.log("\n=== Quick Reaction Error ===");
+      console.log(`Model:            ${resolvedQuickModel}`);
+      console.log(`Error:            ${quickError}`);
+    }
+    if (options.espresso) {
+      printEspressoOutcome({
+        status: "skipped",
+        reason: "precision analysis failed",
+      });
+    }
+    return false;
   }
 
   console.log("\n=== Precision Analysis Details ===");
@@ -747,7 +846,13 @@ async function runSinglePhotoMode(options: CliOptions): Promise<boolean> {
     console.log(`Retake message:   ${data.retakeMessage}`);
   }
 
-  let hasRuntimeFailure = false;
+  if (quickError) {
+    console.log("\n=== Quick Reaction Error ===");
+    console.log(`Model:            ${resolvedQuickModel}`);
+    console.log(`Error:            ${quickError}`);
+  }
+
+  let hasRuntimeFailure = Boolean(quickError);
   if (options.espresso) {
     if (data.status === "ok") {
       const outcome = await runEspressoAndSave(
@@ -805,14 +910,23 @@ async function runBatchManifestMode(options: CliOptions): Promise<boolean> {
 
   assertRequiredApiKeys(options);
 
-  const deps: ImageAnalyzerDeps | undefined = options.model
-    ? { model: options.model }
-    : undefined;
-  const resolvedModel = options.model ?? getModelForStage("vision");
+  const {
+    precisionDeps,
+    resolvedPrecisionModel,
+    quickDeps,
+    resolvedQuickModel,
+  } = resolveRunModels(options);
 
   console.log("=== Batch Vision Benchmark ===");
   console.log(`Manifest:     ${resolvedManifestPath} (${entries.length} photo(s))`);
-  console.log(`Model:        ${resolvedModel}`);
+  console.log(`Model:        ${resolvedPrecisionModel}`);
+  if (options.quick) {
+    const splitNote =
+      resolvedQuickModel !== resolvedPrecisionModel
+        ? " (split override)"
+        : " (same as precision)";
+    console.log(`Quick model:  ${resolvedQuickModel}${splitNote}`);
+  }
   console.log(`Threshold:    ${options.threshold}`);
   console.log(
     `Modes:        precision${options.quick ? " + quick (parallel)" : ""}${options.espresso ? ` + espresso -> ${path.resolve(options.outDir)}` : ""}`,
@@ -835,7 +949,7 @@ async function runBatchManifestMode(options: CliOptions): Promise<boolean> {
       const [quickSettled, analysisSettled] = await Promise.allSettled([
         generateQuickPhotoReaction(
           { imageBase64: image.imageBase64, mimeType: image.mimeType },
-          deps,
+          quickDeps,
         ),
         analyzeRealWorldImage(
           {
@@ -844,7 +958,7 @@ async function runBatchManifestMode(options: CliOptions): Promise<boolean> {
             context: entry.context,
             retakeThreshold: options.threshold,
           },
-          deps,
+          precisionDeps,
         ),
       ]);
 
@@ -874,7 +988,7 @@ async function runBatchManifestMode(options: CliOptions): Promise<boolean> {
             context: entry.context,
             retakeThreshold: options.threshold,
           },
-          deps,
+          precisionDeps,
         );
       } catch (err) {
         analysisError = err instanceof Error ? err.message : String(err);
