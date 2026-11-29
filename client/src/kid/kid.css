@@ -551,3 +551,80 @@ body { background: var(--paper); }
 .cam-shutter:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 0 0 0 var(--ink); }
 .cam-shutter:disabled { opacity: .5; cursor: wait; }
 .cam-spacer { width: 1px; }
+
+
+/* ---------- Live: games sheet + dashboard link ---------- */
+.games-cta {
+  width: 100%;
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.games-cta small {
+  font-weight: 500;
+  opacity: 0.85;
+}
+.games-cta:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.kid > .play-sheet,
+.play-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  background: #0f1630;
+  animation: play-in 220ms ease-out;
+}
+.play-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  padding-top: max(10px, env(safe-area-inset-top));
+  color: #fff;
+  font-size: 1.05rem;
+}
+.play-frame {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: #fff;
+  border-radius: 18px 18px 0 0;
+}
+@keyframes play-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .play-sheet {
+    animation: none;
+  }
+}
+.menu-link {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  margin: 6px 0;
+  border-radius: 12px;
+  background: rgba(99, 102, 241, 0.08);
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+.menu-link small {
+  font-weight: 500;
+  opacity: 0.7;
+}
+.menu-link:hover,
+.menu-link:focus-visible {
+  background: rgba(99, 102, 241, 0.16);
+}

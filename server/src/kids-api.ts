@@ -16,6 +16,7 @@ import { z } from "zod";
 import { generateEspressoIllustration } from "./clients/espresso.js";
 import { inspectSvgReadOnly } from "./svg-inspector.js";
 import { config, getModelForStage } from "./config.js";
+import { registerLiveWs } from "./live-ws.js";
 
 // ---------------------------------------------------------------------------
 // Gemini helpers (with model fallback chain)
@@ -100,7 +101,7 @@ async function geminiText(
 // Gradium (REST) helpers
 // ---------------------------------------------------------------------------
 
-function gradiumHosts(): string[] {
+export function gradiumHosts(): string[] {
   const region = config.GRADIUM_REGION ?? "eu";
   return [`https://${region}.api.gradium.ai/api`, "https://api.gradium.ai/api"];
 }
@@ -186,7 +187,7 @@ async function loadVoices(): Promise<GradiumVoice[]> {
 }
 
 /** Pick a Gradium voice that speaks this language (best rank first). */
-async function voiceFor(language: string): Promise<string> {
+export async function voiceFor(language: string): Promise<string> {
   const lang = (language || "en").toLowerCase().split("-")[0] ?? "en";
   if (lang === "en") return config.GRADIUM_VOICE_ID ?? DEFAULT_VOICE;
   const voices = await loadVoices();
@@ -782,6 +783,7 @@ export async function registerKidApi(app: FastifyInstance): Promise<void> {
     }
   });
   registerImagineRoutes(app);
+  registerLiveWs(app);
 }
 
 // ===========================================================================

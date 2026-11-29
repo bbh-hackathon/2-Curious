@@ -1,3 +1,4 @@
+import { sayLive, stopLiveSpeech } from "./live";
 // Shared helpers for the Kid Explorer UI: API calls, voice recording (WAV),
 // speech playback (Gradium TTS with browser fallback), progress (XP) and sfx.
 
@@ -235,6 +236,7 @@ const emitSpeaking = (s: boolean) => speakListeners.forEach((fn) => fn(s));
 
 export function stopSpeaking(): void {
   speakToken++;
+  stopLiveSpeech();
   currentAudio?.pause();
   currentAudio = null;
   window.speechSynthesis?.cancel();
@@ -251,6 +253,14 @@ export async function speak(text: string, lang = "en"): Promise<"gradium" | "bro
   try {
     const key = `${lang}|${text}`;
     let src = ttsCache.get(key);
+    // Fastest path: Gradium streaming voice over the live socket (first sound in ~0.5 s).
+    if (!src) {
+      const live = await sayLive(text, lang, () => {
+        if (token === speakToken) emitSpeaking(false);
+      });
+      if (token !== speakToken) return "none";
+      if (live === "started") return "gradium";
+    }
     if (!src) {
       const r = await api.tts(text, lang);
       src = `data:${r.mimeType};base64,${r.audioBase64}`;

@@ -16,6 +16,11 @@ async function boot(): Promise<void> {
     await import("./styles.css");
     const { App } = await import("./App");
     view = <App />;
+  } else if (path.startsWith("/play")) {
+    // Main's mini-games, shown inside the kids app.
+    await import("./styles.css");
+    const { PlayRoom } = await import("./PlayRoom");
+    view = <PlayRoom />;
   } else {
     const { KidApp } = await import("./kid/KidApp");
     view = <KidApp />;

@@ -21,6 +21,7 @@ import {
   shuffledDailyFacts,
 } from "./lib";
 import { CameraModal } from "./CameraModal";
+import { connectLive, explainLive, LiveMic, liveOpen, newTurnId, onLive, sendLive } from "./live";
 import { ImagineStudio, type OpenPicture } from "./ImagineStudio";
 import { startTranslator } from "./i18n";
 import { PaintStudio } from "./PaintStudio";
@@ -129,6 +130,20 @@ export function KidApp() {
   const [level, setLevel] = useState(0);
   const [transcribing, setTranscribing] = useState(false);
   const recRef = useRef<WavRecorder | null>(null);
+  const micRef = useRef<LiveMic | null>(null);
+  const micBase = useRef("");
+  const liveTurn = useRef("");
+  const liveOff = useRef<(() => void) | null>(null);
+  const [games, setGames] = useState<{ blueprint: unknown; source?: "gemini" | "fallback"; model?: string } | null>(null);
+  const [playOpen, setPlayOpen] = useState(false);
+  const [liveOn, setLiveOn] = useState(false);
+  useEffect(() => {
+    void connectLive().then(setLiveOn);
+    return onLive((m) => {
+      if (m.type === "ready") setLiveOn(true);
+      else if (m.type === "closed") setLiveOn(false);
+    });
+  }, []);
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
   const [camOpen, setCamOpen] = useState(false);
@@ -260,6 +275,40 @@ export function KidApp() {
   };
 
   const toggleRecord = async () => {
+    if (recording && micRef.current) {
+      // Live Gradium speech-to-text: words appeared while the kid talked.
+      setRecording(false);
+      const mic = micRef.current;
+      micRef.current = null;
+      setTranscribing(true);
+      try {
+        const { text: heard, seconds } = await mic.stop();
+        if (seconds < 0.4) toast("Hold on longer and talk 🎤");
+        else if (heard) {
+          setText(micBase.current ? `${micBase.current} ${heard}` : heard);
+          toast("🎧 Got it!");
+        } else toast("I did not hear words. Try again?");
+      } finally {
+        setTranscribing(false);
+        setLevel(0);
+      }
+      return;
+    }
+    if (!recording && liveOpen()) {
+      try {
+        const mic = new LiveMic();
+        micBase.current = text.trim();
+        mic.onLevel = setLevel;
+        mic.onText = (t) => t && setText(micBase.current ? `${micBase.current} ${t}` : t);
+        await mic.start(language);
+        micRef.current = mic;
+        setRecording(true);
+        sfx("tick");
+        return;
+      } catch (e) {
+        console.warn("live mic failed, using recorder", e);
+      }
+    }
     if (recording) {
       setRecording(false);
       const rec = recRef.current;
@@ -343,7 +392,103 @@ export function KidApp() {
     setPictures({});
     setXray(0);
     setExploded(false);
+    setGames(null);
+    setPlayOpen(false);
     setSteps({ listen: words ? "done" : "skip", think: "run", draw: "wait", facts: "wait" });
+    liveOff.current?.();
+    liveOff.current = null;
+    liveTurn.current = "";
+
+    // ---- Live pipeline: one socket, every result is pushed the moment it is ready.
+    if (await connectLive(1500)) {
+      if (id !== runId.current) return;
+      const turnId = newTurnId();
+      liveTurn.current = turnId;
+      let gotWeb = false;
+      let drawn = false;
+      let lu: Understanding | null = null;
+      const off = onLive((m) => {
+        if (id !== runId.current) {
+          off();
+          return;
+        }
+        if (m.type === "closed") {
+          if (!drawn) {
+            off();
+            setSteps((st) => ({ ...st, draw: st.draw === "run" ? "fail" : st.draw, think: st.think === "run" ? "fail" : st.think }));
+            setError("The connection dropped. Tap Try again.");
+          }
+          return;
+        }
+        if (m.turnId !== turnId) return;
+        switch (m.type) {
+          case "step":
+            setSteps((st) => ({ ...st, [String(m.stage)]: m.state as StepState }));
+            break;
+          case "understood": {
+            const u = m.data as Understanding;
+            lu = u;
+            setUnderstanding(u);
+            if (autoSpeak) void speak(u.intro, language);
+            break;
+          }
+          case "facts": {
+            const list = (m.facts as FunFact[]) ?? [];
+            if (!list.length || (m.kind === "quick" && gotWeb)) break;
+            if (m.kind === "web") gotWeb = true;
+            setFacts(list);
+            setFactsKind(m.kind === "web" ? "web" : "quick");
+            setFactIdx(0);
+            break;
+          }
+          case "drawing": {
+            const d = m.data as Drawing;
+            drawn = true;
+            setDrawing(d);
+            setPhase("explore");
+            sfx("fanfare");
+            confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+            const u = lu as Understanding | null;
+            if (u) {
+              const subj = u.subject;
+              const first = !progressRef.current.explored.includes(subj);
+              addXp(first ? 30 : 10, first ? `New world: ${u.kidTitle}` : "Explored again", (p) => ({
+                explored: first ? [...p.explored, subj] : p.explored,
+              }));
+            }
+            break;
+          }
+          case "explained": {
+            const ex = m.data as PartExplanation;
+            const part = String(m.part);
+            if (m.depth === "deep") setDeep((x) => ({ ...x, [part]: ex }));
+            else setExplanations((x) => ({ ...x, [part]: ex }));
+            break;
+          }
+          case "quiz":
+            setClues((m.clues as QuizClue[]) ?? []);
+            break;
+          case "picture":
+            setPictures((x) => ({ ...x, [String(m.part)]: String(m.svg) }));
+            break;
+          case "games":
+            setGames({ blueprint: m.blueprint, source: m.source as "gemini" | "fallback", model: String(m.model ?? "") });
+            break;
+          case "error":
+            if (m.stage === "understand") {
+              off();
+              setError("I could not work out what this is. Try another photo, or tell me in a few words.");
+            } else if (m.stage === "draw") {
+              off();
+              setError("I could not draw this one. Try again, or try something else.");
+            }
+            break;
+        }
+      });
+      liveOff.current = off;
+      sendLive({ type: "explore", turnId, imageBase64: pic?.base64, text: words || undefined, language });
+      return;
+    }
 
     let gotWebFacts = false;
     const showQuick = (subject: string) =>
@@ -413,6 +558,15 @@ export function KidApp() {
     }
   };
 
+  // Live socket first (answers from the prefetch cache), HTTP as fallback.
+  const explainAny = useCallback(
+    (subject: string, part: string, depth: "basic" | "deep"): Promise<PartExplanation> =>
+      liveOpen() && liveTurn.current
+        ? explainLive<PartExplanation>(liveTurn.current, subject, part, depth, language).catch(() => api.explain(subject, part, depth, language))
+        : api.explain(subject, part, depth, language),
+    [language],
+  );
+
   // ---------------------------------------------------------------- explore
   const partLabels = useMemo(() => {
     const fromStage = parts.map((p) => p.label);
@@ -447,7 +601,7 @@ export function KidApp() {
       }
       setExplaining(true);
       try {
-        const ex = await api.explain(understanding.subject, label, "basic", language);
+        const ex = await explainAny(understanding.subject, label, "basic");
         setExplanations((m) => ({ ...m, [label]: ex }));
         // Only speak if the kid is still looking at this part.
         if (autoSpeak && selectedRef.current === label) void speak(`${ex.title}. ${ex.explanation} ${ex.analogy}`, language);
@@ -457,7 +611,7 @@ export function KidApp() {
         if (selectedRef.current === label) setExplaining(false);
       }
     },
-    [understanding, discovered, explanations, autoSpeak, language, addXp, toast, partLabels.length],
+    [understanding, discovered, explanations, autoSpeak, language, addXp, toast, partLabels.length, explainAny],
   );
 
   const exploreMore = async () => {
@@ -469,7 +623,7 @@ export function KidApp() {
     }
     setExplaining(true);
     try {
-      const ex = await api.explain(understanding.subject, selected, "deep", language);
+      const ex = await explainAny(understanding.subject, selected, "deep");
       setDeep((m) => ({ ...m, [selected]: ex }));
       addXp(15, "Deep dive!");
       if (selectedRef.current === selected) void speak(`${ex.explanation} ${ex.wow}`, language);
@@ -478,6 +632,21 @@ export function KidApp() {
     } finally {
       setExplaining(false);
     }
+  };
+
+  const openGames = () => {
+    if (!drawing || !games) return;
+    stopSpeaking();
+    (window as unknown as { __cmPlay?: unknown }).__cmPlay = {
+      svg: drawing.svg,
+      photoBase64: drawing.photoBase64 ?? null,
+      blueprint: games.blueprint,
+      source: games.source,
+      model: games.model,
+      title: understanding?.kidTitle,
+    };
+    sfx("whoosh");
+    setPlayOpen(true);
   };
 
   const startQuiz = () => {
@@ -724,6 +893,9 @@ export function KidApp() {
               >
                 {resetArmed ? "Tap again to reset all stars and badges" : "Reset progress"}
               </button>
+              <a className="menu-link" href="/observability" target="_blank" rel="noreferrer">
+                📊 Live dashboard <small>{liveOn ? "live link on" : "live link off"}</small>
+              </a>
               <p className="menu-credits">Pictures by F13 Espresso. Understanding by Gemini, voice by Gradium, facts by Tavily.</p>
             </div>
           ) : null}
@@ -1060,6 +1232,11 @@ export function KidApp() {
                 <button className="btn btn-go quiz-cta" onClick={startQuiz} disabled={partLabels.length < 2}>
                   🧩 Quiz me! <small>{Object.keys(pictures).length ? `with ${Object.keys(pictures).length} picture rounds` : ""}</small>
                 </button>
+                {liveTurn.current ? (
+                  <button className="btn btn-purple games-cta" onClick={openGames} disabled={!games}>
+                    🎮 Play 5 games <small>{games ? "X-ray, trace, quests and more" : "getting the games ready…"}</small>
+                  </button>
+                ) : null}
 
                 {facts.length > 0 && factsKind !== "daily" ? (
                   <div className="facts-list">
@@ -1131,6 +1308,18 @@ export function KidApp() {
             ) : null}
           </aside>
         </main>
+      ) : null}
+
+      {playOpen ? (
+        <div className="play-sheet" role="dialog" aria-modal="true" aria-label="Mini-games">
+          <div className="play-bar">
+            <strong>🎮 {understanding?.kidTitle ?? "Games"}</strong>
+            <button className="btn btn-blue" onClick={() => setPlayOpen(false)}>
+              ✕ Back
+            </button>
+          </div>
+          <iframe className="play-frame" src="/play" title="Mini-games" allow="autoplay" />
+        </div>
       ) : null}
 
       {camOpen ? (
