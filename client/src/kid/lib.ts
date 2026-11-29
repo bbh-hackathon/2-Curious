@@ -103,8 +103,11 @@ export const api = {
     post<{ facts: FunFact[]; provider: string }>("facts", { subject, query, language, fast }, 45_000),
   explain: (subject: string, part: string, depth: "basic" | "deep", language: string) =>
     post<PartExplanation>("explain", { subject, part, depth, language }, 45_000),
-  tts: (text: string, language = "en") =>
-    post<{ audioBase64: string; mimeType: string }>("tts", { text, language }, 40_000),
+  tts: (text: string, language = "en", voiceId?: string) =>
+    post<{ audioBase64: string; mimeType: string }>("tts", { text, language, voiceId }, 40_000),
+  cloneVoice: (audioBase64: string, language: string, name: string) =>
+    post<{ voiceId: string; name: string; language: string }>("voice-clone", { audioBase64, language, name, consent: true }, 60_000),
+  deleteVoice: (id: string) => fetch(`/api/kid/voice-clone/${encodeURIComponent(id)}`, { method: "DELETE" }).then((r) => r.ok),
   quiz: (subject: string, labels: string[], language: string) =>
     post<{ questions: QuizClue[] }>("quiz", { subject, labels, language }, 45_000),
   partPicture: (subject: string, part: string) =>
@@ -225,6 +228,39 @@ export class WavRecorder {
 // ---------------------------------------------------------------------------
 
 const ttsCache = new Map<string, string>();
+
+// ---------------------------------------------------------------------------
+// Parent voice (Gradium Instant Voice Clone), kept on this device only
+// ---------------------------------------------------------------------------
+
+export interface ParentVoice {
+  id: string;
+  name: string;
+  language: string;
+  on: boolean;
+}
+const PV_KEY = "kid-parent-voice";
+export function getParentVoice(): ParentVoice | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(PV_KEY) ?? "null") as ParentVoice | null;
+    return v && typeof v.id === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+export function setParentVoice(v: ParentVoice | null): void {
+  try {
+    if (v) localStorage.setItem(PV_KEY, JSON.stringify(v));
+    else localStorage.removeItem(PV_KEY);
+  } catch {
+    /* private mode */
+  }
+  ttsCache.clear();
+}
+function activeVoiceId(): string | undefined {
+  const v = getParentVoice();
+  return v?.on ? v.id : undefined;
+}
 let currentAudio: HTMLAudioElement | null = null;
 type SpeakListener = (speaking: boolean) => void;
 const speakListeners = new Set<SpeakListener>();
@@ -251,18 +287,25 @@ export async function speak(text: string, lang = "en"): Promise<"gradium" | "bro
   if (!text.trim()) return "none";
   emitSpeaking(true);
   try {
-    const key = `${lang}|${text}`;
+    const voiceId = activeVoiceId();
+    const key = `${voiceId ?? ""}|${lang}|${text}`;
     let src = ttsCache.get(key);
     // Fastest path: Gradium streaming voice over the live socket (first sound in ~0.5 s).
     if (!src) {
-      const live = await sayLive(text, lang, () => {
-        if (token === speakToken) emitSpeaking(false);
-      });
+      const live = await sayLive(
+        text,
+        lang,
+        () => {
+          if (token === speakToken) emitSpeaking(false);
+        },
+        voiceId,
+      );
       if (token !== speakToken) return "none";
       if (live === "started") return "gradium";
     }
     if (!src) {
-      const r = await api.tts(text, lang);
+      // A deleted or broken parent voice falls back to the normal Gradium voice.
+      const r = await api.tts(text, lang, voiceId).catch((e) => (voiceId ? api.tts(text, lang) : Promise.reject(e)));
       src = `data:${r.mimeType};base64,${r.audioBase64}`;
       ttsCache.set(key, src);
     }

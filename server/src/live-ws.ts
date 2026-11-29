@@ -22,6 +22,11 @@ import { generateStageBlueprint } from "./stage-blueprint.js";
 // ---------------------------------------------------------------------------
 
 const Lang = z.string().trim().min(2).max(10).default("en");
+// Same rule as kids-api.ts VoiceId (kept here: kids-api imports this file).
+const VoiceId = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{4,64}$/)
+  .optional();
 const ClientMsg = z.discriminatedUnion("type", [
   z.object({ type: z.literal("hello"), language: Lang }),
   z.object({
@@ -39,7 +44,13 @@ const ClientMsg = z.discriminatedUnion("type", [
     depth: z.enum(["basic", "deep"]).default("basic"),
     language: Lang,
   }),
-  z.object({ type: z.literal("say"), id: z.string().min(1).max(80), text: z.string().min(1).max(1500), language: Lang }),
+  z.object({
+    type: z.literal("say"),
+    id: z.string().min(1).max(80),
+    text: z.string().min(1).max(1500),
+    language: Lang,
+    voiceId: VoiceId,
+  }),
   z.object({ type: z.literal("say.stop") }),
   z.object({ type: z.literal("listen.start"), language: Lang }),
   z.object({ type: z.literal("listen.chunk"), audio: z.string().max(400_000) }),
@@ -93,14 +104,14 @@ function gradiumWsUrl(kind: "tts" | "asr"): string {
 // Gradium streaming TTS: audio chunks are forwarded as soon as they arrive.
 // ---------------------------------------------------------------------------
 
-async function streamSpeech(s: Session, id: string, text: string, language: string): Promise<void> {
+async function streamSpeech(s: Session, id: string, text: string, language: string, voiceId?: string): Promise<void> {
   stopSpeech(s);
   if (!config.GRADIUM_API_KEY) {
     send(s, { type: "audio.fail", id });
     return;
   }
   const started = Date.now();
-  const voice = await voiceFor(language);
+  const voice = voiceId || (await voiceFor(language));
   if (s.ttsId && s.ttsId !== id && s.tts) return;
   const ws = new WebSocket(gradiumWsUrl("tts"), { headers: { "x-api-key": config.GRADIUM_API_KEY } });
   s.tts = ws;
@@ -418,6 +429,7 @@ async function runExplore(app: FastifyInstance, s: Session, m: Extract<ClientMsg
 const PROVIDER: Record<string, string> = {
   transcribe: "gradium",
   tts: "gradium",
+  "voice-clone": "gradium",
   draw: "espresso",
   "part-picture": "espresso",
   facts: "tavily",
@@ -484,7 +496,7 @@ export function registerLiveWs(app: FastifyInstance): void {
           return;
         }
         case "say":
-          void streamSpeech(s, parsed.id, parsed.text, parsed.language);
+          void streamSpeech(s, parsed.id, parsed.text, parsed.language, parsed.voiceId);
           return;
         case "say.stop":
           stopSpeech(s);

@@ -132,7 +132,7 @@ export function stopLiveSpeech(): void {
  * Resolves "started" at the first sound, then calls onEnd when the voice stops.
  * Resolves "failed" when the socket or the voice is not available (caller falls back).
  */
-export function sayLive(text: string, language: string, onEnd: () => void): Promise<"started" | "failed"> {
+export function sayLive(text: string, language: string, onEnd: () => void, voiceId?: string): Promise<"started" | "failed"> {
   stopLiveSpeech();
   const c = audioCtx();
   if (!c || !liveOpen()) return Promise.resolve("failed");
@@ -209,7 +209,7 @@ export function sayLive(text: string, language: string, onEnd: () => void): Prom
         }
       },
     };
-    sendLive({ type: "say", id, text, language });
+    sendLive({ type: "say", id, text, language, ...(voiceId ? { voiceId } : {}) });
     // No first sound within 4 s: give up, the caller falls back to HTTP voice.
     setTimeout(() => {
       if (!started && activeSay?.id === id) {

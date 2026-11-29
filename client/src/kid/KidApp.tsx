@@ -12,6 +12,9 @@ import {
   speak,
   stopSpeaking,
   WavRecorder,
+  getParentVoice,
+  setParentVoice,
+  type ParentVoice,
   type Drawing,
   type FunFact,
   type PartExplanation,
@@ -21,6 +24,7 @@ import {
   shuffledDailyFacts,
 } from "./lib";
 import { CameraModal } from "./CameraModal";
+import { VoiceCloneModal } from "./VoiceCloneModal";
 import { connectLive, explainLive, LiveMic, liveOpen, newTurnId, onLive, sendLive } from "./live";
 import { ImagineStudio, type OpenPicture } from "./ImagineStudio";
 import { startTranslator } from "./i18n";
@@ -155,6 +159,8 @@ export function KidApp() {
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
   const [camOpen, setCamOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [parentVoice, setParentVoiceState] = useState<ParentVoice | null>(getParentVoice);
   // Phones: the native camera screen (input capture). Laptops: a live webcam window.
   const openCamera = () => {
     const touch = window.matchMedia?.("(pointer: coarse)").matches;
@@ -957,6 +963,35 @@ export function KidApp() {
                   }}
                 />
               </label>
+              <div className="menu-voice">
+                {parentVoice ? (
+                  <label className="menu-row">
+                    <span>
+                      Explain in <b>{parentVoice.name}</b>'s voice
+                    </span>
+                    <input
+                      type="checkbox"
+                      className="switch"
+                      checked={parentVoice.on}
+                      onChange={() => {
+                        const v = { ...parentVoice, on: !parentVoice.on };
+                        setParentVoice(v);
+                        setParentVoiceState(v);
+                        stopSpeaking();
+                      }}
+                    />
+                  </label>
+                ) : null}
+                <button
+                  className="menu-link"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setVoiceOpen(true);
+                  }}
+                >
+                  🎙️ {parentVoice ? "Change or delete my voice" : "Explain in my voice"} <small>voice clone</small>
+                </button>
+              </div>
               <label className="menu-row">
                 <span>Show how it works</span>
                 <input type="checkbox" className="switch" checked={showTech} onChange={() => setShowTech((t) => !t)} />
@@ -1426,6 +1461,18 @@ export function KidApp() {
           </div>
           <iframe className="play-frame" src="/play" title="Mini-games" allow="autoplay" />
         </div>
+      ) : null}
+
+      {voiceOpen ? (
+        <VoiceCloneModal
+          language={language}
+          current={parentVoice}
+          onClose={() => setVoiceOpen(false)}
+          onSaved={(v) => {
+            setParentVoiceState(v);
+            toast(v ? `💛 Explanations now use ${v.name}'s voice` : "Your voice is deleted");
+          }}
+        />
       ) : null}
 
       {camOpen ? (

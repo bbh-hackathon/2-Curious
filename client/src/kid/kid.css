@@ -733,3 +733,166 @@ body { background: var(--paper); }
     grid-template-areas: "resume" "hero" "composer" "ideas" "badges";
   }
 }
+
+/* ---------- Parent voice clone ---------- */
+button.menu-link {
+  width: 100%;
+  border: 0;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.vc {
+  width: min(560px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.vc-head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.vc-ico {
+  font-size: 30px;
+  line-height: 1;
+}
+.vc-head h3 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 22px;
+}
+.vc-head p {
+  margin: 4px 0 0;
+  opacity: 0.75;
+  font-size: 14px;
+}
+.vc-x {
+  margin-left: auto;
+  border: 2px solid var(--ink);
+  background: var(--white);
+  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  cursor: pointer;
+  font-weight: 800;
+}
+.vc-current {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(250, 204, 21, 0.18);
+}
+.vc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 700;
+}
+.vc-field input {
+  font: inherit;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 2px solid var(--ink);
+}
+.vc-tips {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.vc-consent {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 2px dashed var(--ink);
+}
+.vc-consent input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin-top: 1px;
+}
+.vc-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.vc-script {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 21px;
+  line-height: 1.45;
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(56, 189, 248, 0.12);
+}
+.vc-meter {
+  height: 10px;
+  border-radius: 99px;
+  background: rgba(24, 35, 61, 0.1);
+  overflow: hidden;
+}
+.vc-meter span {
+  display: block;
+  height: 100%;
+  background: #22c55e;
+  transform-origin: left;
+  transition: transform 0.08s;
+}
+.vc-progress {
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(24, 35, 61, 0.1);
+  overflow: hidden;
+}
+.vc-progress span {
+  display: block;
+  height: 100%;
+  background: #f59e0b;
+  transition: width 0.2s linear;
+}
+.vc-progress span.ok {
+  background: #22c55e;
+}
+.vc-time,
+.vc-lead {
+  margin: 0;
+  font-weight: 700;
+}
+.vc-audio {
+  width: 100%;
+}
+.vc-making {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 4px;
+  font-weight: 700;
+}
+.vc-done {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 16px;
+}
+.vc-done span {
+  font-size: 34px;
+}
+.vc-err {
+  margin: 0;
+  color: #b91c1c;
+  font-weight: 700;
+}

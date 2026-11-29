@@ -197,11 +197,17 @@ export async function voiceFor(language: string): Promise<string> {
   return match[0]?.uid ?? config.GRADIUM_VOICE_ID ?? DEFAULT_VOICE;
 }
 
-async function gradiumTts(text: string, language = "en"): Promise<Buffer> {
+/** A Gradium voice id (catalog voice or a parent's cloned voice). */
+export const VoiceId = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{4,64}$/)
+  .optional();
+
+async function gradiumTts(text: string, language = "en", voiceId?: string): Promise<Buffer> {
   if (!config.GRADIUM_API_KEY) throw new Error("GRADIUM_API_KEY not set");
   const body = JSON.stringify({
     text: text.slice(0, 1200),
-    voice_id: await voiceFor(language),
+    voice_id: voiceId || (await voiceFor(language)),
     output_format: "wav",
     only_audio: true,
   });
@@ -703,15 +709,81 @@ export async function registerKidApi(app: FastifyInstance): Promise<void> {
 
   // 6) Gradium TTS -> wav (base64 JSON so the client can cache it)
   app.post("/api/kid/tts", async (req, reply) => {
-    const body = z.object({ text: z.string().min(1).max(1500), language: Lang }).safeParse(req.body);
+    const body = z.object({ text: z.string().min(1).max(1500), language: Lang, voiceId: VoiceId }).safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "bad text" });
     try {
-      const wav = await gradiumTts(body.data.text, body.data.language);
+      const wav = await gradiumTts(body.data.text, body.data.language, body.data.voiceId);
       return { audioBase64: wav.toString("base64"), mimeType: "audio/wav" };
     } catch (err) {
       req.log.warn({ err }, "Gradium TTS failed");
       return fail(reply, err);
     }
+  });
+
+  // 6b) Parent voice: Gradium Instant Voice Clone from ~10-30 s of speech.
+  //     The grown-up must confirm it is their own voice (consent: true).
+  app.post("/api/kid/voice-clone", async (req, reply) => {
+    const body = z
+      .object({
+        audioBase64: z.string().min(1000).max(9_000_000),
+        language: z.enum(["en", "fr", "de", "es", "pt"]).default("en"),
+        name: z.string().trim().min(1).max(40).default("Parent voice"),
+        consent: z.literal(true),
+      })
+      .safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Record at least 10 seconds and confirm it is your own voice." });
+    if (!config.GRADIUM_API_KEY) return reply.code(503).send({ error: "Voice service is not set up." });
+    const wav = Buffer.from(body.data.audioBase64, "base64");
+    let lastErr = "";
+    for (const host of gradiumHosts()) {
+      try {
+        const form = new FormData();
+        form.append("audio_file", new Blob([new Uint8Array(wav)], { type: "audio/wav" }), "parent-voice.wav");
+        form.append("name", `Curious Minds · ${body.data.name}`);
+        form.append("description", "Parent voice for Curious Minds explanations");
+        form.append("language", body.data.language);
+        const res = await fetch(`${host}/voices/`, {
+          method: "POST",
+          headers: { "x-api-key": config.GRADIUM_API_KEY },
+          body: form,
+          signal: AbortSignal.timeout(30_000),
+        });
+        const text = await res.text();
+        if (!res.ok) {
+          lastErr = `${res.status} ${text.slice(0, 200)}`;
+          continue;
+        }
+        const j = JSON.parse(text) as { uid?: string; voice_uid?: string; id?: string; name?: string };
+        const voiceId = j.uid ?? j.voice_uid ?? j.id;
+        if (!voiceId) {
+          lastErr = "no voice id in response";
+          continue;
+        }
+        return { voiceId, name: body.data.name, language: body.data.language };
+      } catch (err) {
+        lastErr = String(err);
+      }
+    }
+    req.log.warn({ lastErr }, "Gradium voice clone failed");
+    return reply.code(502).send({ error: "Could not create the voice. Try a clearer, longer recording.", detail: lastErr });
+  });
+
+  app.delete("/api/kid/voice-clone/:id", async (req, reply) => {
+    const id = VoiceId.safeParse((req.params as { id?: string }).id);
+    if (!id.success || !id.data) return reply.code(400).send({ error: "bad voice id" });
+    for (const host of gradiumHosts()) {
+      try {
+        const res = await fetch(`${host}/voices/${id.data}`, {
+          method: "DELETE",
+          headers: { "x-api-key": config.GRADIUM_API_KEY ?? "" },
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (res.ok || res.status === 404) return { deleted: true };
+      } catch {
+        /* try next host */
+      }
+    }
+    return reply.code(502).send({ error: "Could not delete the voice" });
   });
 
   // 7) Quiz clues for parts
