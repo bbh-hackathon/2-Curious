@@ -35,6 +35,10 @@ const EnvSchema = z.object({
     z.string().trim().min(1).default("gemini-3.8-flash"),
   ),
   GEMINI_MODEL_VISION: optionalString,
+  GEMINI_MODEL_VISION_QUICK: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().min(1).default("gemini-3.5-flash-lite"),
+  ),
   GEMINI_MODEL_PLANNER: optionalString,
   GEMINI_MODEL_HTML5: optionalString,
   GEMINI_MODEL_FOLLOWUP: optionalString,
@@ -70,6 +74,10 @@ export function getModelForStage(stage: GeminiStage): string {
     case "followup":
       return config.GEMINI_MODEL_FOLLOWUP ?? config.GEMINI_MODEL_DEFAULT;
   }
+}
+
+export function getQuickVisionModel(): string {
+  return config.GEMINI_MODEL_VISION_QUICK;
 }
 
 export function getActiveModels(): StageModels {

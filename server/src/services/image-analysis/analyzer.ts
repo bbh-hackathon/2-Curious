@@ -1,5 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
-import { config, getModelForStage } from "../../config.js";
+import {
+  config,
+  getModelForStage,
+  getQuickVisionModel,
+} from "../../config.js";
 import {
   buildQuickReactionPrompt,
   buildRealWorldObjectPrompt,
@@ -23,9 +27,14 @@ import {
   type RetakeReason,
 } from "./schemas.js";
 
-function resolveModel(deps?: ImageAnalyzerDeps): string {
+function resolvePrecisionModel(deps?: ImageAnalyzerDeps): string {
   const override = deps?.model?.trim();
   return override && override.length > 0 ? override : getModelForStage("vision");
+}
+
+function resolveQuickModel(deps?: ImageAnalyzerDeps): string {
+  const override = deps?.model?.trim();
+  return override && override.length > 0 ? override : getQuickVisionModel();
 }
 
 function resolveGenerateContent(
@@ -82,7 +91,7 @@ export async function analyzeRealWorldImage(
     retakeThreshold: input.retakeThreshold,
   });
 
-  const model = resolveModel(deps);
+  const model = resolvePrecisionModel(deps);
   const generateContent = resolveGenerateContent(deps);
   const prompt = buildRealWorldObjectPrompt(validated.context);
 
@@ -198,7 +207,7 @@ export async function generateQuickPhotoReaction(
     mimeType: input.mimeType,
   });
 
-  const model = resolveModel(deps);
+  const model = resolveQuickModel(deps);
   const generateContent = resolveGenerateContent(deps);
   const prompt = buildQuickReactionPrompt();
 

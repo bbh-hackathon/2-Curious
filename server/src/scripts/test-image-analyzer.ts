@@ -7,7 +7,11 @@ import {
   generateEspressoIllustration,
   type EspressoGenerateResult,
 } from "../clients/espresso.js";
-import { config, getModelForStage } from "../config.js";
+import {
+  config,
+  getModelForStage,
+  getQuickVisionModel,
+} from "../config.js";
 import {
   analyzeRealWorldImage,
   generateQuickPhotoReaction,
@@ -108,6 +112,7 @@ interface BatchItemReport {
 
 function printUsage(): void {
   const defaultModel = getModelForStage("vision");
+  const defaultQuickModel = getQuickVisionModel();
   const lines = [
     "Curious Minds — Real-World Photo Understanding CLI & Batch Benchmark Runner",
     "",
@@ -125,7 +130,7 @@ function printUsage(): void {
     '  --espresso            Generate F13 Espresso SVG (+ PNG) when analysis status is "ok"',
     `  --out <dir>           Directory for saved .svg/.png artifacts (default: ${DEFAULT_OUT_DIR})`,
     `  --model <id>          Override Gemini model ID (default: ${defaultModel})`,
-    `  --quick-model <id>    Override Gemini model ID for --quick reaction (default: --model or ${defaultModel})`,
+    `  --quick-model <id>    Override Gemini model ID for --quick reaction (default: ${defaultQuickModel}, or --model when --model is passed without --quick-model)`,
     `  --threshold <0..1>    Confidence retake threshold in [0, 1] (default: ${DEFAULT_THRESHOLD})`,
     "  -h, --help            Show this help message and exit",
     "",
@@ -643,17 +648,23 @@ function resolveRunModels(options: CliOptions): {
   quickDeps: ImageAnalyzerDeps | undefined;
   resolvedQuickModel: string;
 } {
-  const defaultModel = getModelForStage("vision");
   const precisionDeps: ImageAnalyzerDeps | undefined = options.model
     ? { model: options.model }
     : undefined;
-  const resolvedPrecisionModel = options.model ?? defaultModel;
+  const resolvedPrecisionModel = options.model ?? getModelForStage("vision");
 
-  const effectiveQuickModel = options.quickModel ?? options.model;
-  const quickDeps: ImageAnalyzerDeps | undefined = effectiveQuickModel
-    ? { model: effectiveQuickModel }
-    : undefined;
-  const resolvedQuickModel = effectiveQuickModel ?? defaultModel;
+  let quickDeps: ImageAnalyzerDeps | undefined;
+  let resolvedQuickModel: string;
+  if (options.quickModel) {
+    quickDeps = { model: options.quickModel };
+    resolvedQuickModel = options.quickModel;
+  } else if (options.model) {
+    quickDeps = { model: options.model };
+    resolvedQuickModel = options.model;
+  } else {
+    quickDeps = undefined;
+    resolvedQuickModel = getQuickVisionModel();
+  }
 
   return {
     precisionDeps,
@@ -689,7 +700,9 @@ async function runSinglePhotoMode(options: CliOptions): Promise<boolean> {
   if (options.quick) {
     const splitNote =
       resolvedQuickModel !== resolvedPrecisionModel
-        ? " (split override)"
+        ? options.quickModel
+          ? " (split override)"
+          : " (split default)"
         : " (same as precision)";
     console.log(`Quick model:  ${resolvedQuickModel}${splitNote}`);
   }
@@ -923,7 +936,9 @@ async function runBatchManifestMode(options: CliOptions): Promise<boolean> {
   if (options.quick) {
     const splitNote =
       resolvedQuickModel !== resolvedPrecisionModel
-        ? " (split override)"
+        ? options.quickModel
+          ? " (split override)"
+          : " (split default)"
         : " (same as precision)";
     console.log(`Quick model:  ${resolvedQuickModel}${splitNote}`);
   }
