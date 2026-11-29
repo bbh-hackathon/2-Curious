@@ -31,7 +31,9 @@ Engineering guidelines and architectural invariants for AI coding agents and con
 │   ├── svg-inspector.ts             # Strictly read-only F13 SVG label & viewBox extractor (fast-xml-parser)
 │   ├── stage-blueprint.ts           # Post-F13 Gemini StageBlueprint JSON generator (+ instant fallback)
 │   ├── dev-samples.ts               # Built-in F13-style sample SVGs & aligned X-Ray PNGs for local lab
-│   └── clients/                     # espresso.ts, gemini.ts, clickhouse.ts, (gradium.ts, tavily.ts)
+│   ├── clients/                     # Thin partner SDK adapters: espresso.ts, gemini.ts, gradium.ts, clickhouse.ts
+│   ├── services/                    # Independent, framework-agnostic pipeline services (e.g. image-analysis/)
+│   └── scripts/                     # Dev/eval CLI runners (typechecked, excluded from prod dist/)
 └── client/src/
     ├── App.tsx
     ├── hooks/                       # useWebSocket.ts, (useMicStream.ts, useAudioPlayer.ts)
@@ -60,6 +62,7 @@ Run commands from the repository root:
 npm ci                  # Install workspace dependencies
 npm run typecheck       # Typecheck shared -> server -> client
 npm run build           # Build shared -> client -> server
+npm test                # Run Vitest unit tests across workspaces
 npm run dev             # Local dev servers
 npm run start           # Run built server (auto-loads .env if present)
 ```
@@ -87,6 +90,13 @@ npm run start           # Run built server (auto-loads .env if present)
 - **Payload limits & error recovery:** Enforce `image <= 6 MB` and `text <= 1000 chars` per frame. Return structured recoverable `{ type: "error", turnId, stage, message, recoverable: true }` frames rather than crashing the connection.
 - **Lifecycle cleanup:** Always abort active `AbortController`s, close upstream Gradium WebSocket streams, and cancel pending timers when the client socket emits `close` or `error`.
 - **Cloud Run readiness:** Bind Fastify to host `"0.0.0.0"` on `Number(process.env.PORT ?? 8080)`, expose `GET /healthz` (and `/api/health`), expose `GET /api/metrics`, and serve `client/dist` with SPA fallback via `@fastify/static`.
+- **Independent Pipeline Services (`server/src/services/<name>/`):**
+  - Place new standalone pipeline capabilities (e.g. `image-analysis/`, future `image-generation/`) in their own folder under `server/src/services/<name>/` rather than flat in `server/src/`.
+  - **Public barrel (`index.ts`):** Every service exposes a single `index.ts` barrel; external callers (routes, pipeline orchestrators, CLI scripts) must import only from `services/<name>/index.js`, never internal files.
+  - **Internal layout:** Split non-trivial services into focused modules (`schemas.ts`, `prompts.ts`, `<core>.ts`) with colocated offline Vitest tests (`<name>.test.ts`).
+  - **Framework neutrality & DI:** Services must not import `fastify`, `ws`, or connection state. Accept plain typed inputs + optional `AbortSignal` and optional `deps?` for external SDK calls so `npm test` runs offline without API keys.
+  - **`clients/` vs `services/`:** Keep `server/src/clients/` for thin external vendor/SDK adapters (auth, transport, retries); keep domain prompts, Zod schemas, heuristics, and fallbacks inside `services/`.
+  - **CLI & benchmark harnesses:** Place live evaluation scripts in `server/src/scripts/` (excluded from production `server/dist/` via `server/tsconfig.build.json`, while still checked by `npm run typecheck`).
 
 ---
 
