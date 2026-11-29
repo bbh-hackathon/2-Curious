@@ -628,3 +628,108 @@ body { background: var(--paper); }
 .menu-link:focus-visible {
   background: rgba(99, 102, 241, 0.16);
 }
+
+/* ---------- Back navigation ---------- */
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 40px;
+  padding: 0 14px 0 10px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  background: var(--white, #fff);
+  box-shadow: var(--pop-sm);
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--ink);
+  cursor: pointer;
+  transition: transform 0.1s, box-shadow 0.1s;
+}
+.back-btn span {
+  font-size: 19px;
+  line-height: 1;
+}
+.back-btn:hover {
+  transform: translateX(-2px);
+}
+.back-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--ink);
+}
+.back-btn:focus-visible,
+.resume:focus-visible {
+  outline: 3px solid var(--sky, #38bdf8);
+  outline-offset: 2px;
+}
+@media (max-width: 640px) {
+  .back-btn b {
+    display: none;
+  }
+  .back-btn {
+    width: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+.resume {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: min(640px, 100%);
+  margin: 0 auto 18px;
+  padding: 12px 16px;
+  border-radius: 18px;
+  border: 2px solid var(--ink);
+  box-shadow: var(--pop-sm);
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+  transition: transform 0.12s;
+}
+.resume:hover {
+  transform: translateY(-2px);
+}
+.resume-emoji {
+  font-size: 30px;
+}
+.resume-txt {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.resume-txt b {
+  font-family: var(--display);
+  font-size: 17px;
+}
+.resume-txt small {
+  opacity: 0.75;
+}
+.resume-go {
+  font-size: 22px;
+  font-weight: 800;
+}
+.kbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-self: start;
+  min-width: 0;
+}
+.home > .resume {
+  grid-area: resume;
+  margin: 0 0 4px;
+  justify-self: start;
+}
+.home:has(> .resume) {
+  grid-template-areas: "resume resume" "hero composer" "ideas composer" "badges composer";
+}
+@media (max-width: 1020px) {
+  .home:has(> .resume) {
+    grid-template-areas: "resume" "hero" "composer" "ideas" "badges";
+  }
+}

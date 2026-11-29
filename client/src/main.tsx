@@ -16,6 +16,10 @@ async function boot(): Promise<void> {
     await import("./styles.css");
     const { App } = await import("./App");
     view = <App />;
+  } else if (path.startsWith("/workflow")) {
+    // Live pipeline map for demos.
+    const { Workflow } = await import("./kid/Workflow");
+    view = <Workflow />;
   } else if (path.startsWith("/play")) {
     // Main's mini-games, shown inside the kids app.
     await import("./styles.css");

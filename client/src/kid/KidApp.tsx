@@ -98,7 +98,15 @@ export function KidApp() {
       /* ignore */
     }
   }, [showTech]);
-  const [paintOverride, setPaintOverride] = useState<{ svg: string; title: string } | null>(null);
+  // The page on the easel. It changes only when the kid asks for a new page,
+  // so a painting is never lost by switching tabs or exploring something new.
+  const [paintPage, setPaintPage] = useState<{ svg: string; title: string; key: number } | null>(null);
+  const painted = useRef(false);
+  const setPaintOverride = (p: { svg: string; title: string } | null) => {
+    if (!p) return; // new explores never wipe the easel
+    painted.current = false;
+    setPaintPage({ ...p, key: Date.now() });
+  };
   const [language, setLanguage] = useState<string>(() => {
     try {
       return localStorage.getItem("kid-explorer-lang") || "en";
@@ -770,10 +778,75 @@ export function KidApp() {
   const goHome = () => {
     runId.current++;
     stopSpeaking();
+    setTab("explore");
     setPhase("home");
     setPhoto(null);
     setText("");
     setError(null);
+  };
+
+  // ---------------------------------------------------------------- back navigation
+  // Every screen is a browser-history entry. The browser back button, a phone
+  // swipe and our ← button all return to the last screen. Nothing is deleted:
+  // the picture, paintings and Imagine boards stay in memory.
+  const viewKey = tab === "explore" ? `explore:${phase}` : tab;
+  const viewKeyRef = useRef(viewKey);
+  viewKeyRef.current = viewKey;
+  const navFromPop = useRef(false);
+  const [canBack, setCanBack] = useState(false);
+  const hasPicture = useRef(false);
+  hasPicture.current = Boolean(drawing && understanding);
+  useEffect(() => {
+    const st = window.history.state as { cm?: string; d?: number } | null;
+    if (navFromPop.current) {
+      navFromPop.current = false;
+      return;
+    }
+    if (!st?.cm) {
+      window.history.replaceState({ cm: viewKey, d: 0 }, "");
+      setCanBack(false);
+      return;
+    }
+    if (st.cm === viewKey) return;
+    // The waiting screen and the quiz are passed through: replace, do not stack.
+    const passThrough = st.cm === "explore:loading" || st.cm === "explore:quiz";
+    const d = passThrough ? (st.d ?? 0) : (st.d ?? 0) + 1;
+    if (passThrough) window.history.replaceState({ cm: viewKey, d }, "");
+    else window.history.pushState({ cm: viewKey, d }, "");
+    setCanBack(d > 0);
+  }, [viewKey]);
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      const st = e.state as { cm?: string; d?: number } | null;
+      setCanBack((st?.d ?? 0) > 0);
+      const [t, ph] = (st?.cm ?? "explore:home").split(":");
+      let next: string;
+      if (t === "imagine" || t === "paint") next = t;
+      else if ((ph === "explore" || ph === "quiz" || ph === "results") && hasPicture.current) next = "explore:explore";
+      else next = "explore:home";
+      if (next === viewKeyRef.current) return;
+      navFromPop.current = true;
+      stopSpeaking();
+      if (next === "imagine" || next === "paint") {
+        setTab(next);
+      } else {
+        setTab("explore");
+        if (next === "explore:home") {
+          runId.current++; // stop a picture that is still loading
+          setPhase("home");
+        } else {
+          setPhase("explore");
+          setSelected(null);
+        }
+      }
+      window.scrollTo({ top: 0 });
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  const goBack = () => {
+    if (canBack) window.history.back();
+    else if (tab !== "explore" || phase !== "home") goHome();
   };
 
   const lvl = levelInfo(progress.xp);
@@ -794,12 +867,20 @@ export function KidApp() {
       </div>
 
       <header className="kbar">
-        <button className="brand" onClick={goHome}>
-          <span className="logo">🔭</span>
-          <span>
-            Curious<b>Minds</b>
-          </span>
-        </button>
+        <div className="kbar-left">
+          {canBack || tab !== "explore" || phase !== "home" ? (
+            <button className="back-btn" onClick={goBack} aria-label="Back">
+              <span aria-hidden="true">←</span>
+              <b>Back</b>
+            </button>
+          ) : null}
+          <button className="brand" onClick={goHome}>
+            <span className="logo">🔭</span>
+            <span>
+              Curious<b>Minds</b>
+            </span>
+          </button>
+        </div>
         <nav className="tabs glass">
           <button className={tab === "explore" ? "on" : ""} onClick={() => setTab("explore")}>
             🔍 Explore
@@ -818,6 +899,9 @@ export function KidApp() {
             className={tab === "paint" ? "on" : ""}
             onClick={() => {
               stopSpeaking();
+              if (!painted.current && drawing && understanding && (paintPage?.svg ?? "") !== drawing.svg) {
+                setPaintPage({ svg: drawing.svg, title: understanding.kidTitle, key: Date.now() });
+              }
               setTab("paint");
               sfx("pop");
             }}
@@ -893,6 +977,9 @@ export function KidApp() {
               >
                 {resetArmed ? "Tap again to reset all stars and badges" : "Reset progress"}
               </button>
+              <a className="menu-link" href="/workflow" target="_blank" rel="noreferrer">
+                🔧 How it works <small>live pipeline</small>
+              </a>
               <a className="menu-link" href="/observability" target="_blank" rel="noreferrer">
                 📊 Live dashboard <small>{liveOn ? "live link on" : "live link off"}</small>
               </a>
@@ -905,6 +992,22 @@ export function KidApp() {
       {/* ------------------------------------------------------------ HOME */}
       {tab === "explore" && phase === "home" ? (
         <main className="home">
+          {drawing && understanding ? (
+            <button className="resume glass" onClick={() => setPhase("explore")}>
+              <span className="resume-emoji" aria-hidden="true">
+                {understanding.emoji}
+              </span>
+              <span className="resume-txt">
+                <b>Back to {understanding.kidTitle}</b>
+                <small>
+                  {discovered.size} of {partLabels.length} parts found · your picture is kept
+                </small>
+              </span>
+              <span className="resume-go" aria-hidden="true">
+                →
+              </span>
+            </button>
+          ) : null}
           <section className="hero">
             <Buddy speaking={speaking} mood="happy" />
             <h1>Snap anything. See how it works.</h1>
@@ -1098,11 +1201,14 @@ export function KidApp() {
         />
       </div>
 
-      {tab === "paint" ? (
+      <div hidden={tab !== "paint"}>
         <PaintStudio
-          key={paintOverride?.svg.length ?? drawing?.svg.length ?? 0}
-          coloringSvg={paintOverride?.svg ?? (phase !== "home" && phase !== "loading" ? drawing?.svg : undefined)}
-          coloringTitle={paintOverride?.title ?? understanding?.kidTitle}
+          key={paintPage?.key ?? 0}
+          coloringSvg={paintPage?.svg}
+          coloringTitle={paintPage?.title}
+          onStroke={() => {
+            painted.current = true;
+          }}
           onReward={(why) => addXp(20, why)}
           onBringToLife={(b64, url) => {
             const pic = { base64: b64, dataUrl: url };
@@ -1113,7 +1219,7 @@ export function KidApp() {
             void start("", pic);
           }}
         />
-      ) : null}
+      </div>
 
       {tab === "explore" && (phase === "explore" || phase === "quiz" || phase === "results") && drawing && understanding ? (
         <main className="explore">
