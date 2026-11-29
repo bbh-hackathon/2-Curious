@@ -14,7 +14,7 @@ import {
   type AnalyzeRealWorldImageResult,
   type ImageAnalyzerDeps,
   type QuickPhotoReactionResult,
-} from "../image-analyzer.js";
+} from "../services/image-analysis/index.js";
 import { inspectSvgReadOnly } from "../svg-inspector.js";
 
 // ============================================================================

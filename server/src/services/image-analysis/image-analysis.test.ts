@@ -1,7 +1,7 @@
 import { MAX_IMAGE_BYTES, MAX_TEXT_LENGTH } from "@curious-minds/shared";
 import { describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
-import { getModelForStage } from "./config.js";
+import { getModelForStage } from "../../config.js";
 import {
   type AnalyzeRealWorldImageInput,
   type ImageAnalyzerDeps,
@@ -12,7 +12,7 @@ import {
   generateQuickPhotoReaction,
   sanitizeEspressoPrompt,
   supportsThinkingConfig,
-} from "./image-analyzer.js";
+} from "./index.js";
 
 const SAMPLE_IMAGE_BASE64 = Buffer.from("fake-photo-payload").toString(
   "base64",
