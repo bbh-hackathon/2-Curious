@@ -20,6 +20,7 @@ import {
   type Understanding,
   shuffledDailyFacts,
 } from "./lib";
+import { CameraModal } from "./CameraModal";
 import { ImagineStudio, type OpenPicture } from "./ImagineStudio";
 import { startTranslator } from "./i18n";
 import { PaintStudio } from "./PaintStudio";
@@ -130,6 +131,16 @@ export function KidApp() {
   const recRef = useRef<WavRecorder | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
+  const [camOpen, setCamOpen] = useState(false);
+  // Phones: the native camera screen (input capture). Laptops: a live webcam window.
+  const openCamera = () => {
+    const touch = window.matchMedia?.("(pointer: coarse)").matches;
+    if (touch || !navigator.mediaDevices?.getUserMedia) {
+      camRef.current?.click();
+      return;
+    }
+    setCamOpen(true);
+  };
   const [dragOver, setDragOver] = useState(false);
 
   // Pipeline
@@ -761,7 +772,7 @@ export function KidApp() {
               )}
             </div>
             <div className="drop-actions">
-              <button className="btn btn-blue" onClick={() => camRef.current?.click()}>
+              <button className="btn btn-blue" onClick={openCamera}>
                 📷 Camera
               </button>
               <button className="btn btn-purple" onClick={() => fileRef.current?.click()}>
@@ -1120,6 +1131,21 @@ export function KidApp() {
             ) : null}
           </aside>
         </main>
+      ) : null}
+
+      {camOpen ? (
+        <CameraModal
+          onShot={(f) => {
+            setCamOpen(false);
+            void takeFile(f);
+          }}
+          onClose={() => setCamOpen(false)}
+          onFail={() => {
+            setCamOpen(false);
+            toast("I could not open the camera. Choose a photo instead.");
+            fileRef.current?.click();
+          }}
+        />
       ) : null}
 
       <Toasts items={toasts} />

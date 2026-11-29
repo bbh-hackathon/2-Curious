@@ -230,6 +230,11 @@ const ROWS: Row[] = [
   ["Sketching it…", "Ich skizziere sie…", "Haciendo el boceto…", "Je fais le croquis…"],
   ["Naming every part…", "Ich benenne jedes Teil…", "Nombrando cada parte…", "Je nomme chaque partie…"],
   ["Blueprint", "Bauplan", "Plano", "Plan"],
+  ["Point the camera at something you want to explore", "Halte die Kamera auf etwas, das du entdecken willst", "Apunta la cámara a algo que quieras explorar", "Vise quelque chose que tu veux explorer"],
+  ["Cancel", "Abbrechen", "Cancelar", "Annuler"],
+  ["Take photo", "Foto machen", "Hacer foto", "Prendre la photo"],
+  ["Switch camera", "Kamera wechseln", "Cambiar cámara", "Changer de caméra"],
+  ["I could not open the camera. Choose a photo instead.", "Ich kann die Kamera nicht öffnen. Wähle stattdessen ein Foto.", "No puedo abrir la cámara. Elige una foto.", "Je ne peux pas ouvrir la caméra. Choisis plutôt une photo."],
   // Spoken quiz lines
   ["Yes!", "Ja!", "¡Sí!", "Oui !"],
   ["Almost! It is the", "Fast! Es ist", "¡Casi! Es", "Presque ! C'est"],
