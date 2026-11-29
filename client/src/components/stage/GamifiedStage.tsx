@@ -276,24 +276,28 @@ export function GamifiedStage({
     return () => observer.disconnect();
   }, []);
 
-  // Fit the immutable F13 SVG frame cleanly inside the measured arena with comfortable margins
+  // Fit the immutable F13 SVG frame cleanly inside the measured arena while preserving exact
+  // viewBox aspectRatio so SVG, aligned X-Ray PNG, rough highlights, and hotspot overlays stay 1:1.
   const frameDims = useMemo(() => {
-    const clampedRatio = Math.min(2.1, Math.max(0.48, aspectRatio || 1));
+    const ratio =
+      Number.isFinite(aspectRatio) && aspectRatio > 0
+        ? Math.min(8, Math.max(0.2, aspectRatio))
+        : 1;
     const isNarrow = arenaSize.width < 520;
     const padX = isNarrow ? 20 : 68;
     const padY = isNarrow ? 20 : 44;
     const availW = Math.max(200, arenaSize.width - padX);
-    const availH = Math.max(180, arenaSize.height - padY);
+    const availH = Math.max(160, arenaSize.height - padY);
 
     let width = availW;
-    let height = width / clampedRatio;
+    let height = width / ratio;
     if (height > availH) {
       height = availH;
-      width = height * clampedRatio;
+      width = height * ratio;
     }
     return {
-      width: Math.max(180, Math.round(width)),
-      height: Math.max(160, Math.round(height)),
+      width: Math.max(120, Math.round(width)),
+      height: Math.max(48, Math.round(height)),
     };
   }, [arenaSize.width, arenaSize.height, aspectRatio]);
 

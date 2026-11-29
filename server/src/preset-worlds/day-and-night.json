@@ -1,0 +1,308 @@
+{
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-370 -177 640 354\" width=\"640\" height=\"354\" role=\"img\" aria-labelledby=\"ti-91989c6761-title ti-91989c6761-desc\" font-family=\"Saans, 'Helvetica Neue', Helvetica, Arial, sans-serif\">\n<title id=\"ti-91989c6761-title\">Day and night</title>\n<desc id=\"ti-91989c6761-desc\">The Earth seen from above the North Pole, the Sun's rays coming from the left: the half facing the Sun has day and the far half night. The Earth turns anticlockwise about its axis, from west to east, once every 24 hours, 15° an hour. The same town is drawn at four times of day as the Earth carries it round: at sunrise, 06:00, at the top, just turning into the sunlight; at noon, 12:00, on the left, facing the Sun; at sunset, 18:00, at the bottom, just turning out of the sunlight; at midnight, 00:00, on the right, facing away from the Sun. Drawn as at an equinox, when the line between day and night runs through the poles and every place has 12 hours of day and 12 of night.</desc>\n<rect x=\"-370\" y=\"-177\" width=\"640\" height=\"354\" fill=\"#ffffff\" data-role=\"background\"/>\n<g data-part=\"sunlight\"><!--Sunlight--><path d=\"M-290 -90L-79.37 -90\" fill=\"none\" stroke=\"#ffcf22\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><!--Sunlight--><line x1=\"-290\" y1=\"-90\" x2=\"-79.37\" y2=\"-90\" stroke=\"#000000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><!--Sunlight--><polygon points=\"-179.79,-90 -189.59,-93.43 -189.59,-86.57\" fill=\"#000000\"/><!--Sunlight--><path d=\"M-290 -45L-111.24 -45\" fill=\"none\" stroke=\"#ffcf22\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><!--Sunlight--><line x1=\"-290\" y1=\"-45\" x2=\"-111.24\" y2=\"-45\" stroke=\"#000000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><!--Sunlight--><polygon points=\"-195.72,-45 -205.52,-48.43 -205.52,-41.57\" fill=\"#000000\"/><!--Sunlight--><path d=\"M-290 45L-111.24 45\" fill=\"none\" stroke=\"#ffcf22\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><!--Sunlight--><line x1=\"-290\" y1=\"45\" x2=\"-111.24\" y2=\"45\" stroke=\"#000000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><!--Sunlight--><polygon points=\"-195.72,45 -205.52,41.57 -205.52,48.43\" fill=\"#000000\"/><!--Sunlight--><path d=\"M-290 90L-79.37 90\" fill=\"none\" stroke=\"#ffcf22\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><!--Sunlight--><line x1=\"-290\" y1=\"90\" x2=\"-79.37\" y2=\"90\" stroke=\"#000000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><!--Sunlight--><polygon points=\"-179.79,90 -189.59,86.57 -189.59,93.43\" fill=\"#000000\"/></g>\n<g data-part=\"night\"><!--Night--><circle cx=\"0\" cy=\"0\" r=\"120\" fill=\"#bfbfbf\"/></g>\n<g data-part=\"day\"><!--Day--><path d=\"M0 0L0 -120A120 120 0 0 0 0 120Z\" fill=\"#ffffff\"/></g>\n<g data-part=\"earth\"><!--Earth--><circle cx=\"0\" cy=\"0\" r=\"120\" fill=\"none\" stroke=\"#000000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n<g data-part=\"spin\"><!--Earth turns--><polygon points=\"-42.29,-15.39 -35.04,-22.82 -41.25,-25.72\" fill=\"#000000\"/><!--Earth turns--><path d=\"M42.29 -15.39L39.99 -20.63L38.3 -23.62L36.39 -26.48L34.26 -29.18L31.94 -31.7L27.65 -35.5L24.86 -37.51L21.93 -39.29L18.87 -40.85L15.7 -42.17L10.22 -43.82L6.85 -44.48L3.43 -44.87L0 -45L-3.43 -44.87L-6.85 -44.48L-10.22 -43.82L-13.53 -42.92L-16.77 -41.76L-21.93 -39.29L-24.86 -37.51L-27.65 -35.5L-31.94 -31.7L-34.26 -29.18L-36.39 -26.48L-38.3 -23.62L-39.92 -20.77\" fill=\"none\" stroke=\"#000000\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n<g data-part=\"north-pole\"><!--North Pole--><circle cx=\"0\" cy=\"0\" r=\"3\" fill=\"#000000\"/></g>\n<g data-part=\"sunrise\"><!--Sunrise--><polygon points=\"-7,-120 7,-120 7,-130 0,-137 -7,-130\" fill=\"#ffcf22\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n<g data-part=\"noon\"><!--Noon--><polygon points=\"-120,7 -120,-7 -130,-7 -137,0 -130,7\" fill=\"#ffcf22\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n<g data-part=\"sunset\"><!--Sunset--><polygon points=\"7,120 -7,120 -7,130 0,137 7,130\" fill=\"#ffcf22\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n<g data-part=\"midnight\"><!--Midnight--><polygon points=\"120,-7 120,7 130,7 137,0 130,-7\" fill=\"#ffcf22\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n<g data-labels=\"names\"><g data-label=\"sunlight\"><text x=\"-260\" y=\"-96.86\" font-size=\"13\" text-anchor=\"middle\" fill=\"#000000\" data-role=\"label\">Sunlight</text></g><g data-label=\"sunrise\"><text x=\"0\" y=\"-145.86\" font-size=\"13\" text-anchor=\"middle\" fill=\"#000000\" data-role=\"label\">Sunrise</text></g><g data-label=\"noon\"><text x=\"-143\" y=\"4.69\" font-size=\"13\" text-anchor=\"end\" fill=\"#000000\" data-role=\"label\">Noon</text></g><g data-label=\"sunset\"><text x=\"0\" y=\"153.41\" font-size=\"13\" text-anchor=\"middle\" fill=\"#000000\" data-role=\"label\">Sunset</text></g><g data-label=\"midnight\"><text x=\"143\" y=\"4.69\" font-size=\"13\" fill=\"#000000\" data-role=\"label\">Midnight</text></g><g data-label=\"spin\"><text x=\"0\" y=\"-51.86\" font-size=\"13\" text-anchor=\"middle\" fill=\"#000000\" data-role=\"label\">Earth turns</text></g><g data-label=\"north-pole\"><text x=\"0\" y=\"17.41\" font-size=\"13\" text-anchor=\"middle\" fill=\"#000000\" data-role=\"label\">North Pole</text></g><g data-label=\"day\"><text x=\"-60\" y=\"59.69\" font-size=\"13\" text-anchor=\"middle\" fill=\"#000000\" data-role=\"label\">Day</text></g><g data-label=\"night\"><text x=\"60\" y=\"59.69\" font-size=\"13\" text-anchor=\"middle\" fill=\"#000000\" data-role=\"label\">Night</text></g></g>\n</svg>",
+  "inspection": {
+    "viewBox": "-370 -177 640 354",
+    "width": 640,
+    "height": 354,
+    "labels": [
+      {
+        "index": 0,
+        "text": "Sunlight",
+        "x": -260,
+        "y": -96.86
+      },
+      {
+        "index": 1,
+        "text": "Sunrise",
+        "x": 0,
+        "y": -145.86
+      },
+      {
+        "index": 2,
+        "text": "Noon",
+        "x": -143,
+        "y": 4.69
+      },
+      {
+        "index": 3,
+        "text": "Sunset",
+        "x": 0,
+        "y": 153.41
+      },
+      {
+        "index": 4,
+        "text": "Midnight",
+        "x": 143,
+        "y": 4.69
+      },
+      {
+        "index": 5,
+        "text": "Earth turns",
+        "x": 0,
+        "y": -51.86
+      },
+      {
+        "index": 6,
+        "text": "North Pole",
+        "x": 0,
+        "y": 17.41
+      },
+      {
+        "index": 7,
+        "text": "Day",
+        "x": -60,
+        "y": 59.69
+      },
+      {
+        "index": 8,
+        "text": "Night",
+        "x": 60,
+        "y": 59.69
+      }
+    ],
+    "groupIds": [],
+    "byteLength": 5622,
+    "hasPhoto": false
+  },
+  "blueprint": {
+    "title": "Spinning Earth: Day and Night!",
+    "subtitle": "Discover why the sun rises, shines, and sleeps!",
+    "storyHook": "Have you ever wondered where the Sun goes at bedtime? Earth is spinning like a giant cosmic top, taking you on a wild ride from sunshine to starlight every single day!",
+    "mode": "diagram",
+    "language": "en",
+    "accentColor": "#FFB703",
+    "secondaryColor": "#023047",
+    "ambientParticles": "stars",
+    "hotspots": [
+      {
+        "id": "sunlight",
+        "labelText": "Sunlight",
+        "title": "Sunlight",
+        "emoji": "☀️",
+        "explanation": "Golden beams of light travel across space from the Sun to warm our planet. They brighten up whatever side of Earth faces them!",
+        "funFact": "Sunlight takes only about eight minutes to zoom all the way to Earth!",
+        "quizClue": "Look for the warm golden beams speeding through dark space toward Earth.",
+        "soundCue": "sparkle"
+      },
+      {
+        "id": "earth-turns",
+        "labelText": "Earth turns",
+        "title": "Earth Turns",
+        "emoji": "🔄",
+        "explanation": "Our whole planet spins around and around smoothly once every 24 hours. Because it spins, different places take turns greeting the Sun!",
+        "funFact": "At the equator, Earth spins at over 1,000 miles per hour, but we do not feel dizzy at all!",
+        "quizClue": "Find the curved arrow showing our planet spinning around like a top.",
+        "soundCue": "whoosh"
+      },
+      {
+        "id": "north-pole",
+        "labelText": "North Pole",
+        "title": "North Pole",
+        "emoji": "🧭",
+        "explanation": "This is the very top point of Earth's imaginary spinning rod called the axis. In this top-down view, you are looking right down at it!",
+        "funFact": "Polar bears live near the icy waters surrounding the North Pole!",
+        "quizClue": "Tap the center hub at the very top of Earth around which everything spins.",
+        "soundCue": "pop"
+      },
+      {
+        "id": "day",
+        "labelText": "Day",
+        "title": "Daytime",
+        "emoji": "😎",
+        "explanation": "This is the bright half of Earth basking in the Sun's glow. It is time for school, outdoor games, and chirping birds!",
+        "funFact": "Plants use daytime sunshine to make their own delicious food through photosynthesis!",
+        "quizClue": "Touch the sunny side of our world where kids are awake and playing.",
+        "soundCue": "chime"
+      },
+      {
+        "id": "night",
+        "labelText": "Night",
+        "title": "Nighttime",
+        "emoji": "🌙",
+        "explanation": "This is the dark half of Earth tilted away into Earth's own shadow. It is time to snuggle in bed and dream under the stars!",
+        "funFact": "Many animals like owls and bats love nighttime and wake up when you go to sleep!",
+        "quizClue": "Look for the sleepy shadow side where the stars come out to twinkle.",
+        "soundCue": "chime"
+      },
+      {
+        "id": "sunrise",
+        "labelText": "Sunrise",
+        "title": "Sunrise",
+        "emoji": "🌅",
+        "explanation": "As your town rotates into the light, the Sun seems to peek up over the horizon. Good morning, sleepyhead!",
+        "funFact": "The Sun doesn't actually climb the sky—Earth is simply spinning you into view of it!",
+        "quizClue": "Find the dawn zone where dark night gives way to morning light.",
+        "soundCue": "sparkle"
+      },
+      {
+        "id": "noon",
+        "labelText": "Noon",
+        "title": "High Noon",
+        "emoji": "🥪",
+        "explanation": "This is the middle of the day when your spot faces most directly toward the Sun. Shadows are super short right now!",
+        "funFact": "At midday, shadows under your feet shrink to their tiny shortest size of the day!",
+        "quizClue": "Point to the brightest lunch hour right in the middle of daytime.",
+        "soundCue": "boing"
+      },
+      {
+        "id": "sunset",
+        "labelText": "Sunset",
+        "title": "Sunset",
+        "emoji": "🌇",
+        "explanation": "As Earth keeps rotating away from the Sun, evening arrives with lovely pink, orange, and purple skies. Dinner time is near!",
+        "funFact": "Dust and air scatter the Sun's light to paint brilliant fiery colors across the evening sky!",
+        "quizClue": "Seek the twilight spot where day turns into evening shadows.",
+        "soundCue": "whoosh"
+      },
+      {
+        "id": "midnight",
+        "labelText": "Midnight",
+        "title": "Midnight",
+        "emoji": "🌌",
+        "explanation": "This is the deepest part of the night, pointing directly into the dark cosmos. Almost everyone is fast asleep in bed!",
+        "funFact": "Even at midnight, the other side of Earth is having its bright lunch break!",
+        "quizClue": "Find the darkest clock hour when Earth points straight out into deep outer space.",
+        "soundCue": "pop"
+      }
+    ],
+    "tourSteps": [
+      {
+        "hotspotId": "sunlight",
+        "labelText": "Sunlight",
+        "headline": "Energy from our Star",
+        "narration": "Our blazing Sun pours steady warm light straight across the solar system toward Earth."
+      },
+      {
+        "hotspotId": "earth-turns",
+        "labelText": "Earth turns",
+        "headline": "The Great Cosmic Spin",
+        "narration": "Earth never stands still! It twirls endlessly like a merry-go-round, making days and nights roll by."
+      },
+      {
+        "hotspotId": "sunrise",
+        "labelText": "Sunrise",
+        "headline": "Rise and Shine!",
+        "narration": "As your hometown spins into the golden rays, morning breaks and a brand-new day begins!"
+      },
+      {
+        "hotspotId": "noon",
+        "labelText": "Noon",
+        "headline": "Peak Sunshine",
+        "narration": "By lunchtime, your neighborhood directly faces the Sun, bringing bright skies and short shadows."
+      },
+      {
+        "hotspotId": "sunset",
+        "labelText": "Sunset",
+        "headline": "Day Waves Goodbye",
+        "narration": "Earth's spin carries you away from the light, painting the sky with warm colors as evening sets in."
+      },
+      {
+        "hotspotId": "night",
+        "labelText": "Night",
+        "headline": "Starlit Bedtime",
+        "narration": "Now safely hidden in Earth's shadow, it is time for restful dreams while the other half of the globe wakes up!"
+      }
+    ],
+    "quizQuestions": [
+      {
+        "id": "q1",
+        "targetLabelText": "Earth turns",
+        "question": "What continuous spinning motion makes the Sun seem to travel across our sky every day?",
+        "hint": "Check out the action words showing the giant planet rotating round and round.",
+        "celebration": "Bullseye! Earth's spin is what creates mornings, afternoons, and nights!"
+      },
+      {
+        "id": "q2",
+        "targetLabelText": "Noon",
+        "question": "When your stomach grumbles for a sandwich and the Sun shines at its highest point, what time is it?",
+        "hint": "It is the peak brightness right in the middle of daytime.",
+        "celebration": "Delicious! Twelve o'clock midday is bright and sunny!"
+      },
+      {
+        "id": "q3",
+        "targetLabelText": "Sunset",
+        "question": "Where does the day end in bursts of purple and orange as shadows stretch long?",
+        "hint": "It happens just before dusk when you say goodbye to the sunny hours.",
+        "celebration": "Splendid! Evening brings gorgeous sunsets before bedtime!"
+      },
+      {
+        "id": "q4",
+        "targetLabelText": "Midnight",
+        "question": "Which spot on the clock points straight into the blackest outer space while you sleep deeply?",
+        "hint": "It sits directly opposite noon on the dark half of the planet.",
+        "celebration": "Super job! Twelve o'clock at night is the middle of darkness!"
+      }
+    ],
+    "toyActions": [
+      {
+        "id": "action-spin",
+        "label": "Spin Earth!",
+        "emoji": "🌍",
+        "particlePreset": "stars",
+        "animation": "spin",
+        "message": "Round and round we go! Earth completes one spin every single day!"
+      },
+      {
+        "id": "action-sunburst",
+        "label": "Sunbeam Burst!",
+        "emoji": "✨",
+        "particlePreset": "sparkles",
+        "animation": "pulse",
+        "message": "Zoom! Golden photons travel 93 million miles to warm our planet!"
+      },
+      {
+        "id": "action-starlight",
+        "label": "Night Glow",
+        "emoji": "🌟",
+        "particlePreset": "sparkles",
+        "animation": "float",
+        "message": "The stars and moon glow softly while the world rests asleep!"
+      }
+    ],
+    "badges": [
+      {
+        "id": "badge-half",
+        "title": "Sunbeam Scout",
+        "emoji": "🔍",
+        "description": "Explored half of the magical places on spinning Earth!",
+        "unlockType": "discover_half"
+      },
+      {
+        "id": "badge-all",
+        "title": "Orbit Master",
+        "emoji": "🏆",
+        "description": "Visited every single spot on the day and night diagram!",
+        "unlockType": "discover_all"
+      },
+      {
+        "id": "badge-quiz",
+        "title": "Day & Night Champ",
+        "emoji": "🎓",
+        "description": "Solved every riddle about how our planet spins through space!",
+        "unlockType": "quiz_ace"
+      },
+      {
+        "id": "badge-trace",
+        "title": "Solar Artist",
+        "emoji": "🎨",
+        "description": "Traced Earth's spin and charted the path of the Sun!",
+        "unlockType": "trace_artist"
+      }
+    ]
+  },
+  "source": "gemini",
+  "model": "gemini-3.8-flash",
+  "latencyMs": 0,
+  "meta": {
+    "id": "day-and-night",
+    "name": "Day & Night",
+    "emoji": "🌍",
+    "mode": "diagram",
+    "description": "F13 diagram showing how Earth's spin creates daytime and nighttime",
+    "hasPhoto": false,
+    "defaultQuestion": "How do day and night work on Earth?"
+  },
+  "subject": "how day and night work",
+  "promptUsed": "textbook diagram of how day and night work showing the sun shining rays on spinning Earth with tilted axis, day side, night side, and moon",
+  "generatedAt": "2026-11-29T07:30:15.551Z"
+}

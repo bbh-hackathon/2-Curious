@@ -9,9 +9,9 @@ import type { ExplorerPassportData } from "./stage/ExplorerPassport";
 import { GamifiedStage, type DidYouKnowCard } from "./stage/GamifiedStage";
 
 const QUICK_PROMPTS = [
-  "How does a bicycle work?",
-  "Show me a labelled plant cell",
-  "How does a volcano erupt?",
+  "How does a space rocket work?",
+  "How does the food cycle work?",
+  "How do day and night work?",
 ] as const;
 
 export interface StageViewerProps {

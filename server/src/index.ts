@@ -43,7 +43,11 @@ import {
   type GradiumAsrSession,
 } from "./clients/gradium.js";
 import { config, getActiveModels, getModelForStage } from "./config.js";
-import { getDevSampleById, getDevSamples } from "./dev-samples.js";
+import {
+  getDevSampleById,
+  getDevSamples,
+  toCachedStageRenderResponse,
+} from "./dev-samples.js";
 import { generateStageBlueprint } from "./stage-blueprint.js";
 import { inspectSvgReadOnly } from "./svg-inspector.js";
 
@@ -1111,7 +1115,8 @@ export async function buildServer(): Promise<FastifyInstance> {
     return getMetricsSnapshot();
   });
 
-  app.get("/api/stage/samples", async () => {
+  app.get("/api/stage/samples", async (_req, reply) => {
+    reply.header("Cache-Control", "public, max-age=3600");
     return {
       samples: getDevSamples().map((sample) => sample.meta),
       geminiConfigured: Boolean(config.GEMINI_API_KEY),
@@ -1119,6 +1124,20 @@ export async function buildServer(): Promise<FastifyInstance> {
       html5Model: getActiveModels().html5,
     };
   });
+
+  app.get<{ Params: { id: string } }>(
+    "/api/stage/samples/:id",
+    async (req, reply) => {
+      const sample = getDevSampleById(req.params.id);
+      if (!sample) {
+        return reply
+          .code(404)
+          .send({ error: `Unknown sampleId: ${req.params.id}` });
+      }
+      reply.header("Cache-Control", "public, max-age=3600");
+      return toCachedStageRenderResponse(sample);
+    },
+  );
 
   app.post("/api/stage/render", async (req, reply) => {
     const parsed = StageRenderRequestSchema.safeParse(req.body);
@@ -1134,6 +1153,19 @@ export async function buildServer(): Promise<FastifyInstance> {
       return reply
         .code(404)
         .send({ error: `Unknown sampleId: ${body.sampleId}` });
+    }
+
+    // Serve pre-baked cached SVG, labels, and full game blueprint instantly with zero AI latency.
+    const isUsingCachedPreset =
+      Boolean(sample) &&
+      !body.svg &&
+      !body.photoBase64 &&
+      (!body.question || body.question.trim() === sample!.meta.defaultQuestion) &&
+      (!body.language || body.language === sample!.blueprint.language);
+
+    if (sample && isUsingCachedPreset) {
+      reply.header("Cache-Control", "public, max-age=3600");
+      return toCachedStageRenderResponse(sample);
     }
 
     const svg = body.svg ?? sample?.svg;

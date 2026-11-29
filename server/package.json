@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=../.env src/index.ts",
     "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node -e \"require('fs').cpSync('src/preset-worlds','dist/preset-worlds',{recursive:true})\"",
+    "bake:presets": "tsx --env-file-if-exists=../.env src/scripts/bake-preset-worlds.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:vision": "tsx --env-file-if-exists=../.env src/scripts/test-image-analyzer.ts",

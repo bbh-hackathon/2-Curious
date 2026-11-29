@@ -7,6 +7,7 @@ import {
   type ServerMessage,
   type StageBlueprint,
   type StagePostMessage,
+  type StageRenderResponse,
   type StageSampleMeta,
 } from "@curious-minds/shared";
 import {
@@ -145,7 +146,14 @@ export function App() {
   }, [mobileMenuOpen]);
 
   const didAutoLoadSampleRef = useRef<boolean>(false);
+  const presetCacheRef = useRef<Map<string, StageRenderResponse>>(new Map());
+  const presetAbortRef = useRef<AbortController | null>(null);
   const micPointerDownAtRef = useRef<number | null>(null);
+
+  const cancelPendingPresetLoad = useCallback(() => {
+    presetAbortRef.current?.abort();
+    presetAbortRef.current = null;
+  }, []);
 
   const {
     isSpeaking,
@@ -220,6 +228,7 @@ export function App() {
           setCards(msg.cards);
           break;
         case "svg.raw":
+          cancelPendingPresetLoad();
           setActiveSampleId(null);
           setRawSvg(msg.svg);
           setPhotoBase64(msg.photoBase64 ?? null);
@@ -248,7 +257,7 @@ export function App() {
           break;
       }
     },
-    [enqueueSpeechChunk, markSpeechTurnDone, prepareSpeechTurn],
+    [cancelPendingPresetLoad, enqueueSpeechChunk, markSpeechTurnDone, prepareSpeechTurn],
   );
 
   const { connectionState, sessionId, models, lastError, send } = useWebSocket({
@@ -264,6 +273,7 @@ export function App() {
     stopRecording,
   } = useMicStream({
     onStart: (turnId, sampleRate, mimeType) => {
+      cancelPendingPresetLoad();
       stopSpeech();
       setLiveTranscript("");
       setBuddyMessage("🎙️ Listening! Ask me anything...");
@@ -338,6 +348,93 @@ export function App() {
     }
   }, [view]);
 
+  const applyStageData = useCallback(
+    (
+      data: StageRenderResponse,
+      options: { sampleId?: string; cached?: boolean } = {},
+    ) => {
+      if (options.sampleId !== undefined) {
+        setActiveSampleId(options.sampleId);
+      }
+      setStageHtml(null);
+      setRawSvg(data.svg);
+      setPhotoBase64(data.photoBase64 ?? null);
+      setBlueprint(data.blueprint);
+      setBlueprintSource(data.source);
+      setBlueprintModel(data.model);
+      setBuddyMessage(data.blueprint.storyHook);
+      setIsHydrating(false);
+      setStageLog((prev) => [
+        `stage.blueprint (${options.cached ? "cached" : data.source}, ${data.model}, ${data.inspection.labels.length} labels, ${data.latencyMs}ms)`,
+        ...prev.slice(0, 9),
+      ]);
+    },
+    [],
+  );
+
+  const fetchPresetWorld = useCallback(
+    async (
+      sampleId: string,
+      signal?: AbortSignal,
+    ): Promise<StageRenderResponse> => {
+      const cached = presetCacheRef.current.get(sampleId);
+      if (cached) {
+        return cached;
+      }
+
+      const response = await fetch(
+        `/api/stage/samples/${encodeURIComponent(sampleId)}`,
+        { signal },
+      );
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(errText || `HTTP ${response.status}`);
+      }
+      const json: unknown = await response.json();
+      const parsed = StageRenderResponseSchema.safeParse(json);
+      if (!parsed.success) {
+        throw new Error("Invalid cached preset world payload");
+      }
+
+      presetCacheRef.current.set(sampleId, parsed.data);
+      return parsed.data;
+    },
+    [],
+  );
+
+  // Instant, non-blocking cached preset loader (never locks camera, voice, or text input)
+  const loadCachedSample = useCallback(
+    async (sampleId: string) => {
+      cancelPendingPresetLoad();
+
+      const cached = presetCacheRef.current.get(sampleId);
+      if (cached) {
+        applyStageData(cached, { sampleId, cached: true });
+        return;
+      }
+
+      const controller = new AbortController();
+      presetAbortRef.current = controller;
+      setActiveSampleId(sampleId);
+
+      try {
+        const data = await fetchPresetWorld(sampleId, controller.signal);
+        if (controller.signal.aborted) return;
+        applyStageData(data, { sampleId, cached: true });
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setBuddyMessage(
+          `Could not launch world: ${err instanceof Error ? err.message : "unknown error"}`,
+        );
+      } finally {
+        if (presetAbortRef.current === controller) {
+          presetAbortRef.current = null;
+        }
+      }
+    },
+    [applyStageData, cancelPendingPresetLoad, fetchPresetWorld],
+  );
+
   const renderStageFromApi = useCallback(
     async (payload: {
       sampleId?: string;
@@ -347,6 +444,7 @@ export function App() {
       subject?: string;
       question?: string;
     }) => {
+      cancelPendingPresetLoad();
       setIsHydrating(true);
       setLiveStatusMessage("✨ Gemini is building your gamified world...");
       setStageHtml(null);
@@ -374,17 +472,7 @@ export function App() {
           throw new Error("Invalid stage render payload");
         }
 
-        const data = parsed.data;
-        setRawSvg(data.svg);
-        setPhotoBase64(data.photoBase64 ?? null);
-        setBlueprint(data.blueprint);
-        setBlueprintSource(data.source);
-        setBlueprintModel(data.model);
-        setBuddyMessage(data.blueprint.storyHook);
-        setStageLog((prev) => [
-          `stage.blueprint (${data.source}, ${data.model}, ${data.inspection.labels.length} labels, ${data.latencyMs}ms)`,
-          ...prev.slice(0, 9),
-        ]);
+        applyStageData(parsed.data);
       } catch (err) {
         setBuddyMessage(
           `Could not launch world: ${err instanceof Error ? err.message : "unknown error"}`,
@@ -394,10 +482,11 @@ export function App() {
         setLiveStatusMessage(null);
       }
     },
-    [],
+    [applyStageData, cancelPendingPresetLoad],
   );
 
-  // Auto-load requested sample (or default Bicycle adventure so kids land straight in a playable world!)
+  // Auto-load requested cached world (or default Space Rocket X-Ray) without blocking user controls,
+  // and silently pre-warm the remaining cached worlds in the background for 0ms switching.
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/stage/samples", { signal: controller.signal })
@@ -416,11 +505,15 @@ export function App() {
                 ? parsed.data.samples.find((s) => s.id === requestedSample)
                 : null) ?? parsed.data.samples[0]!;
             didAutoLoadSampleRef.current = true;
-            setActiveSampleId(match.id);
-            void renderStageFromApi({
-              sampleId: match.id,
-              question: match.defaultQuestion,
-            });
+            await loadCachedSample(match.id);
+
+            if (controller.signal.aborted) return;
+            for (const other of parsed.data.samples) {
+              if (other.id === match.id) continue;
+              void fetchPresetWorld(other.id, controller.signal).catch(() => {
+                // Non-blocking background cache pre-warm
+              });
+            }
           }
         }
       })
@@ -430,15 +523,12 @@ export function App() {
 
     return () => {
       controller.abort();
+      cancelPendingPresetLoad();
     };
-  }, [renderStageFromApi]);
+  }, [cancelPendingPresetLoad, fetchPresetWorld, loadCachedSample]);
 
   const handleLoadSample = (sample: StageSampleMeta): void => {
-    setActiveSampleId(sample.id);
-    void renderStageFromApi({
-      sampleId: sample.id,
-      question: sample.defaultQuestion,
-    });
+    void loadCachedSample(sample.id);
   };
 
   const handleCustomSvgUpload = (event: ChangeEvent<HTMLInputElement>): void => {
@@ -498,6 +588,7 @@ export function App() {
       const trimmed = rawPrompt.trim();
       if (!trimmed) return false;
 
+      cancelPendingPresetLoad();
       unlockAudio();
       setLiveStatusMessage("🧠 Planning your interactive toy with Gemini...");
       setBuddyMessage(`Ooh, great question! "${trimmed}" — let's build your toy!`);
@@ -508,7 +599,7 @@ export function App() {
         language: "en",
       });
     },
-    [send, unlockAudio],
+    [cancelPendingPresetLoad, send, unlockAudio],
   );
 
   const handleSubmitQuestion = (event: FormEvent<HTMLFormElement>): void => {
@@ -520,6 +611,7 @@ export function App() {
 
   const handlePhotoCapture = useCallback(
     (payload: CapturedPhotoPayload) => {
+      cancelPendingPresetLoad();
       unlockAudio();
       const turnId = createTurnId();
       setPreviewUrl(payload.dataUrl);
@@ -532,7 +624,7 @@ export function App() {
         imageBase64: payload.base64,
       });
     },
-    [send, unlockAudio],
+    [cancelPendingPresetLoad, send, unlockAudio],
   );
 
   const handleStageMessage = useCallback(
