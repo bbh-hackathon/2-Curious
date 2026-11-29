@@ -5,8 +5,17 @@
 **Curious Minds** is an open-source, zero-login, mobile-first voice-and-camera web app for kids (ages 5–10). A child snaps a photo of anything around them—or a drawing they made on paper—and asks a question out loud (or by text). Within seconds, **F13 Espresso**, **Google Gemini**, and **Gradium Realtime Voice** turn their curiosity into an interactive, talking, **Non-Destructive 5-Layer Gamified Vector Toy World**.
 
 - **Live Cloud Run App (`europe-west3`):** https://curious-minds-544068092530.europe-west3.run.app
+- **Interactive Backend Workflow Visualizer:** https://curious-minds-544068092530.europe-west3.run.app/workflow
 - **Live Observability Dashboard:** https://curious-minds-544068092530.europe-west3.run.app/observability
 - **As-Built Technical Specification (v2 + Deviations from Original Spec):** [`doc/spec/SPEC-v2.md`](./doc/spec/SPEC-v2.md)
+
+---
+
+## How the Backend Works (End-to-End Request Flow)
+
+Explore the live interactive version at [`/workflow`](https://curious-minds-544068092530.europe-west3.run.app/workflow) or watch the full 8-phase pipeline from initial WebSocket handshake through parallel Vision/ASR, Zero-Dead-Air TTS ⚡ F13 Espresso fan-out, read-only SVG inspection, `StageBlueprint` hydration, `part.tap` follow-ups, and async ClickHouse telemetry:
+
+![Curious Minds End-to-End Backend Pipeline](./doc/backend-architecture.gif)
 
 ---
 
@@ -114,6 +123,9 @@ docker run --rm -p 8080:8080 --env-file .env curious-minds
 ### 4. Developer & Benchmark CLI Scripts
 
 ```bash
+# Regenerate doc/backend-architecture.gif & client/public/backend-architecture.gif from /workflow?capture=1
+npm run build && npm run workflow:gif
+
 # Live Gemini Vision benchmark & single-photo CLI (requires GEMINI_API_KEY)
 npm run test:vision -w server
 
@@ -194,8 +206,11 @@ npm run hooks:install   # Optional: auto-deploy on commit via .githooks/post-com
 ├── vitest.config.ts                     # Workspace Vitest configuration
 ├── .githooks/post-commit                # Optional auto-deploy hook for Cloud Run
 ├── .github/workflows/deploy.yml         # CI: typecheck + test + build + Cloud Run deploy
-├── scripts/deploy-cloudrun.sh           # Teammate-safe local Cloud Run deploy script
+├── scripts/
+│   ├── deploy-cloudrun.sh               # Teammate-safe local Cloud Run deploy script
+│   └── generate-workflow-gif.mjs        # Captures /workflow?capture=1 into doc/ & client/public/ GIFs
 ├── doc/
+│   ├── backend-architecture.gif         # Animated end-to-end backend pipeline GIF
 │   ├── spec/SPEC-v2.md                  # As-built technical specification & deviations from v1
 │   ├── spec/SPEC.md                     # Original pre-build technical specification (v1)
 │   ├── f13-espresso-api.pdf             # F13 Espresso API reference
@@ -215,14 +230,17 @@ npm run hooks:install   # Optional: auto-deploy on commit via .githooks/post-com
 │   ├── clients/                         # Partner adapters: espresso.ts, gemini.ts, gradium.ts, clickhouse.ts
 │   ├── services/image-analysis/         # Standalone real-world photo analyzer + offline Vitest suite
 │   └── scripts/                         # CLI utilities: bake-preset-worlds.ts, test-image-analyzer.ts
-└── client/src/
-    ├── App.tsx                          # Mobile-first split studio + /observability toggle
-    ├── hooks/                           # useWebSocket.ts, useMicStream.ts, useAudioPlayer.ts
-    └── components/
-        ├── CameraCapture.tsx            # Camera snap, upload & 4 built-in demo photos
-        ├── Observability.tsx            # Live ClickHouse p50/p95 latency charts & turn waterfalls
-        ├── StageViewer.tsx              # Primary 5-Layer GamifiedStage + legacy sandboxed iframe toggle
-        └── stage/                       # GamifiedStage, XRayArtLayer, RoughHighlightLayer, ParticleCanvas,
+└── client/
+    ├── public/backend-architecture.gif  # Served directly at /backend-architecture.gif
+    └── src/
+        ├── App.tsx                      # Mobile-first split studio + /workflow + /observability views
+        ├── hooks/                       # useWebSocket.ts, useMicStream.ts, useAudioPlayer.ts
+        └── components/
+            ├── BackendWorkflow.tsx      # Interactive animated backend pipeline visualizer (/workflow)
+            ├── CameraCapture.tsx        # Camera snap, upload & 4 built-in demo photos
+            ├── Observability.tsx        # Live ClickHouse p50/p95 latency charts & turn waterfalls
+            ├── StageViewer.tsx          # Primary 5-Layer GamifiedStage + legacy sandboxed iframe toggle
+            └── stage/                   # GamifiedStage, XRayArtLayer, RoughHighlightLayer, ParticleCanvas,
                                          # TraceOverlay, CuriousBuddy, ExplorerPassport, soundFx
 ```
 

@@ -26,6 +26,10 @@ During implementation, several deliberate architectural upgrades and scope adjus
 
 ## 2. As-Built System Architecture
 
+Interactive hosted visualizer: [`https://curious-minds-544068092530.europe-west3.run.app/workflow`](https://curious-minds-544068092530.europe-west3.run.app/workflow) (regenerated via `npm run build && npm run workflow:gif`).
+
+![Curious Minds End-to-End Backend Pipeline](../backend-architecture.gif)
+
 ### 2.1 Component & Data Flow Diagram
 
 ```mermaid
@@ -183,7 +187,7 @@ Validated at startup via Zod in `server/src/config.ts`:
 | `GET /api/stage/samples/:id` | Returns a complete cached `StageRenderResponse` (SVG, aligned PNG, `SvgInspectionSummary`, `StageBlueprint`) with `latencyMs: 0`. |
 | `POST /api/stage/render` | Accepts `{ sampleId?, svg?, photoBase64?, mode?, subject?, question?, language? }`. Returns cached preset immediately when unmodified, or runs `inspectSvgReadOnly` + `generateStageBlueprint` on custom raw F13 SVGs. |
 | `GET /ws` | Full-duplex WebSocket endpoint (`maxPayload: 10 MB`). |
-| `GET /*` | Serves `client/dist` static assets with SPA fallback (supports `/observability`). |
+| `GET /*` | Serves `client/dist` static assets with SPA fallback (supports `/workflow`, `/observability`, and `/backend-architecture.gif`). |
 
 ### 5.2 WebSocket Protocol (`shared/src/protocol.ts`)
 
@@ -249,8 +253,11 @@ The frontend stage (`client/src/components/stage/GamifiedStage.tsx`) turns any u
 ├── vitest.config.ts                         # Monorepo Vitest configuration
 ├── .githooks/post-commit                    # Optional auto-deploy hook for Cloud Run
 ├── .github/workflows/deploy.yml             # CI: typecheck + test + build + Cloud Run deploy
-├── scripts/deploy-cloudrun.sh               # Local Cloud Run build, push & env-sync script
+├── scripts/
+│   ├── deploy-cloudrun.sh                   # Local Cloud Run build, push & env-sync script
+│   └── generate-workflow-gif.mjs            # Captures /workflow?capture=1 into doc/ & client/public/ GIFs
 ├── doc/
+│   ├── backend-architecture.gif             # Animated 8-phase backend pipeline GIF
 │   ├── spec/
 │   │   ├── SPEC.md                          # Original pre-build technical specification (v1)
 │   │   └── SPEC-v2.md                       # This document: as-built architecture & deviations
@@ -286,27 +293,30 @@ The frontend stage (`client/src/components/stage/GamifiedStage.tsx`) turns any u
 │   └── scripts/
 │       ├── bake-preset-worlds.ts
 │       └── test-image-analyzer.ts
-└── client/src/
-    ├── main.tsx
-    ├── App.tsx                              # Mobile-first split studio + /observability toggle
-    ├── styles.css
-    ├── hooks/
-    │   ├── useWebSocket.ts                  # Typed auto-reconnecting WebSocket client
-    │   ├── useMicStream.ts                  # Hold-to-talk PCM audio capture & streaming
-    │   └── useAudioPlayer.ts                # Queued Gradium audio playback + synced captions
-    └── components/
-        ├── CameraCapture.tsx                # Camera snap, file upload & 4 built-in demo photos
-        ├── Observability.tsx                # Live ClickHouse p50/p95 charts & turn waterfalls
-        ├── StageViewer.tsx                  # Primary 5-Layer GamifiedStage + legacy sandboxed iframe toggle
-        └── stage/
-            ├── GamifiedStage.tsx            # 5 play modes: Treasure Pop, Spy X-Ray, Mystery Blitz, Story Tour, Magic Studio
-            ├── XRayArtLayer.tsx             # Immutable DOMPurify SVG + white-backed PNG + getBBox/getCTM
-            ├── RoughHighlightLayer.tsx      # Hand-drawn roughjs callouts & Story Tour spotlight mask
-            ├── ParticleCanvas.tsx           # 60fps Canvas ambient & toy-action particle engine
-            ├── TraceOverlay.tsx             # perfect-freehand rainbow crayon + sticker stamper
-            ├── CuriousBuddy.tsx             # Animated expressive mascot reacting to user actions
-            ├── ExplorerPassport.tsx         # Persistent localStorage rank & trophy book modal
-            └── soundFx.ts                   # Zero-asset Web Audio API procedural sound synth
+└── client/
+    ├── public/backend-architecture.gif      # Served at /backend-architecture.gif
+    └── src/
+        ├── main.tsx
+        ├── App.tsx                          # Mobile-first split studio + /workflow + /observability routes
+        ├── styles.css
+        ├── hooks/
+        │   ├── useWebSocket.ts              # Typed auto-reconnecting WebSocket client
+        │   ├── useMicStream.ts              # Hold-to-talk PCM audio capture & streaming
+        │   └── useAudioPlayer.ts            # Queued Gradium audio playback + synced captions
+        └── components/
+            ├── BackendWorkflow.tsx          # Interactive 8-phase backend pipeline visualizer (/workflow)
+            ├── CameraCapture.tsx            # Camera snap, file upload & 4 built-in demo photos
+            ├── Observability.tsx            # Live ClickHouse p50/p95 charts & turn waterfalls
+            ├── StageViewer.tsx              # Primary 5-Layer GamifiedStage + legacy sandboxed iframe toggle
+            └── stage/
+                ├── GamifiedStage.tsx        # 5 play modes: Treasure Pop, Spy X-Ray, Mystery Blitz, Story Tour, Magic Studio
+                ├── XRayArtLayer.tsx         # Immutable DOMPurify SVG + white-backed PNG + getBBox/getCTM
+                ├── RoughHighlightLayer.tsx  # Hand-drawn roughjs callouts & Story Tour spotlight mask
+                ├── ParticleCanvas.tsx       # 60fps Canvas ambient & toy-action particle engine
+                ├── TraceOverlay.tsx         # perfect-freehand rainbow crayon + sticker stamper
+                ├── CuriousBuddy.tsx         # Animated expressive mascot reacting to user actions
+                ├── ExplorerPassport.tsx     # Persistent localStorage rank & trophy book modal
+                └── soundFx.ts               # Zero-asset Web Audio API procedural sound synth
 ```
 
 ---

@@ -22,8 +22,13 @@ Engineering guidelines and architectural invariants for AI coding agents and con
 ├── README.md
 ├── doc/
 │   ├── spec/
-│   │   └── SPEC.md                  # Architecture, WS protocol, partner contracts
+│   │   ├── SPEC.md                  # Original pre-build specification (v1, kept immutable)
+│   │   └── SPEC-v2.md               # As-built architecture, WS protocol & deviations from v1
+│   ├── backend-architecture.gif     # Auto-generated animated backend pipeline GIF (via npm run workflow:gif)
 │   └── f13-espresso-api.pdf         # F13 Espresso API specification
+├── scripts/
+│   ├── deploy-cloudrun.sh           # Local Cloud Run build, push & env-sync script
+│   └── generate-workflow-gif.mjs    # Captures /workflow?capture=1 into doc/ & client/public/ GIFs
 ├── shared/src/protocol.ts           # Single source of truth for WS Zod schemas & StageBlueprint types
 ├── server/src/
 │   ├── index.ts                     # Fastify + static SPA + /ws + /api/metrics + /api/stage/* + /healthz
@@ -34,14 +39,17 @@ Engineering guidelines and architectural invariants for AI coding agents and con
 │   ├── clients/                     # Thin partner SDK adapters: espresso.ts, gemini.ts, gradium.ts, clickhouse.ts
 │   ├── services/                    # Independent, framework-agnostic pipeline services (e.g. image-analysis/)
 │   └── scripts/                     # Dev/eval CLI runners (typechecked, excluded from prod dist/)
-└── client/src/
-    ├── App.tsx
-    ├── hooks/                       # useWebSocket.ts, (useMicStream.ts, useAudioPlayer.ts)
-    └── components/
-        ├── CameraCapture.tsx        # Camera snap + upload + 4 built-in demo photos
-        ├── Observability.tsx        # ClickHouse live latency charts & turn waterfall
-        ├── StageViewer.tsx          # Primary GamifiedStage + optional legacy sandboxed iframe toggle
-        └── stage/                   # 5-Layer Non-Destructive Gamified Toy World
+└── client/
+    ├── public/backend-architecture.gif  # Served at /backend-architecture.gif (synced with doc/)
+    └── src/
+        ├── App.tsx                  # Mobile-first split studio + /workflow + /observability routes
+        ├── hooks/                   # useWebSocket.ts, useMicStream.ts, useAudioPlayer.ts
+        └── components/
+            ├── BackendWorkflow.tsx  # Interactive animated backend pipeline hosted at /workflow
+            ├── CameraCapture.tsx    # Camera snap + upload + 4 built-in demo photos
+            ├── Observability.tsx    # ClickHouse live latency charts & turn waterfall
+            ├── StageViewer.tsx      # Primary GamifiedStage + optional legacy sandboxed iframe toggle
+            └── stage/               # 5-Layer Non-Destructive Gamified Toy World
             ├── GamifiedStage.tsx    # Treasure Pop, Spy X-Ray, Mystery Blitz, Story Tour, Magic Studio
             ├── XRayArtLayer.tsx     # Immutable DOMPurify SVG + white-backed aligned PNG + getBBox/getCTM
             ├── RoughHighlightLayer.tsx  # Hand-drawn roughjs highlights & Story Tour spotlight mask
@@ -65,12 +73,18 @@ npm run build           # Build shared -> client -> server
 npm test                # Run Vitest unit tests across workspaces
 npm run dev             # Local dev servers
 npm run start           # Run built server (auto-loads .env if present)
+npm run workflow:gif    # Regenerate doc/backend-architecture.gif & client/public/backend-architecture.gif from /workflow?capture=1
 ```
 
 **Before finishing any code change:**
-1. Run `npm run typecheck` and `npm run build` (and any test suite once added) and verify they pass.
+1. Run `npm run typecheck`, `npm test`, and `npm run build` and verify they pass.
 2. Confirm no secrets, `.env` files, or API keys are staged or committed.
-3. Update `.env.example` whenever adding or renaming environment variables, and keep `doc/spec/SPEC.md` and `AGENTS.md` in sync when protocol messages or architecture change.
+3. Update `.env.example` whenever adding or renaming environment variables.
+4. **Architecture Sync Rule (Mandatory):** Whenever you make **any architectural change** in the repository—such as adding, removing, or modifying backend routes, WebSocket frames (`shared/src/protocol.ts`), partner clients (`server/src/clients/`), independent pipeline services (`server/src/services/`), model routing (`server/src/config.ts`), telemetry/caching flows, or frontend stage layers—you **MUST** update all of the following in the same change:
+   - **`README.md`**: Update architecture descriptions, partner/framework tables, HTTP/WS endpoints, and repository tree.
+   - **`doc/spec/SPEC-v2.md`** (and **`AGENTS.md`**): Update the as-built specification and deviations table (keep `doc/spec/SPEC.md` untouched as the original v1 baseline).
+   - **`client/src/components/BackendWorkflow.tsx`**: Update the live interactive `/workflow` pipeline visualizer (`https://curious-minds-544068092530.europe-west3.run.app/workflow`) so every node, edge, wire frame, and waterfall span reflects the real architecture.
+   - **Workflow GIF (`doc/backend-architecture.gif` & `client/public/backend-architecture.gif`)**: Run `npm run build && npm run workflow:gif` to regenerate both GIF files directly from `/workflow?capture=1` so the README GIF and hosted `/workflow` page never drift.
 
 ---
 

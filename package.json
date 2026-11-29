@@ -19,6 +19,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "start": "node --env-file-if-exists=.env server/dist/index.js",
+    "workflow:gif": "node scripts/generate-workflow-gif.mjs",
     "deploy": "bash scripts/deploy-cloudrun.sh",
     "deploy:env": "bash scripts/deploy-cloudrun.sh --env-only",
     "hooks:install": "git config --local core.hooksPath .githooks"

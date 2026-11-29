@@ -34,6 +34,7 @@ import {
   type FormEvent,
 } from "react";
 import { z } from "zod";
+import { BackendWorkflow } from "./components/BackendWorkflow";
 import {
   CameraCapture,
   type CapturedPhotoPayload,
@@ -49,7 +50,7 @@ import { useAudioPlayer } from "./hooks/useAudioPlayer";
 import { useMicStream } from "./hooks/useMicStream";
 import { useWebSocket } from "./hooks/useWebSocket";
 
-type ViewMode = "explore" | "observability";
+type ViewMode = "explore" | "workflow" | "observability";
 
 const SamplesResponseSchema = z.object({
   samples: z.array(StageSampleMetaSchema),
@@ -66,9 +67,20 @@ function createTurnId(): string {
 }
 
 function getInitialView(): ViewMode {
-  return window.location.pathname === "/observability"
-    ? "observability"
-    : "explore";
+  if (window.location.pathname === "/observability") {
+    return "observability";
+  }
+  if (window.location.pathname === "/workflow") {
+    return "workflow";
+  }
+  return "explore";
+}
+
+function isWorkflowCaptureMode(): boolean {
+  return (
+    window.location.pathname === "/workflow" &&
+    new URLSearchParams(window.location.search).get("capture") === "1"
+  );
 }
 
 function describeStageProgress(stage: string, state: string): string | null {
@@ -342,7 +354,12 @@ export function App() {
   };
 
   useEffect(() => {
-    const nextPath = view === "observability" ? "/observability" : "/";
+    const nextPath =
+      view === "observability"
+        ? "/observability"
+        : view === "workflow"
+          ? "/workflow"
+          : "/";
     if (window.location.pathname !== nextPath) {
       window.history.replaceState(null, "", nextPath);
     }
@@ -770,6 +787,11 @@ export function App() {
     </div>
   );
 
+  const captureMode = isWorkflowCaptureMode();
+  if (captureMode && view === "workflow") {
+    return <BackendWorkflow models={models} captureMode />;
+  }
+
   return (
     <div className={`app-shell ${view === "explore" ? "app-shell-studio" : ""}`}>
       {/* Slim Single-Row Top Bar (Desktop Split Studio + Mobile Hamburger Header) */}
@@ -893,6 +915,13 @@ export function App() {
               onClick={() => setView("explore")}
             >
               Play
+            </button>
+            <button
+              type="button"
+              className={view === "workflow" ? "active" : ""}
+              onClick={() => setView("workflow")}
+            >
+              Workflow
             </button>
             <button
               type="button"
@@ -1058,6 +1087,16 @@ export function App() {
                     </button>
                     <button
                       type="button"
+                      className={view === "workflow" ? "active" : ""}
+                      onClick={() => {
+                        setView("workflow");
+                        setMobileMenuOpen(false);
+                      }}
+                    >
+                      Workflow
+                    </button>
+                    <button
+                      type="button"
                       className={view === "observability" ? "active" : ""}
                       onClick={() => {
                         setView("observability");
@@ -1181,6 +1220,8 @@ export function App() {
             />
           </section>
         </main>
+      ) : view === "workflow" ? (
+        <BackendWorkflow models={models} />
       ) : (
         <Observability sessionId={sessionId} models={models} />
       )}
