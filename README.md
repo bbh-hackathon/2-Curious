@@ -4,7 +4,7 @@
 
 **Curious Minds** is an open-source, zero-login, mobile-first voice-and-camera web app for kids (ages 5–10). A child snaps a photo of anything around them—or a drawing they made on paper—and asks a question out loud (or by text). Within seconds, **F13 Espresso**, **Google Gemini**, and **Gradium Realtime Voice** turn their curiosity into an interactive, talking, **Non-Destructive 5-Layer Gamified Vector Toy World**.
 
-- **Live Cloud Run App (`europe-west3`):** https://curious-minds-544068092530.europe-west3.run.app
+- **Live Cloud Run App (`europe-west3`):** [https://curious-minds-544068092530.europe-west3.run.app](https://curious-minds-v2-544068092530.europe-west3.run.app/)
 - **Interactive Backend Workflow Visualizer:** https://curious-minds-544068092530.europe-west3.run.app/workflow
 - **Live Observability Dashboard:** https://curious-minds-544068092530.europe-west3.run.app/observability
 - **As-Built Technical Specification (v2 + Deviations from Original Spec):** [`doc/spec/SPEC-v2.md`](./doc/spec/SPEC-v2.md)
