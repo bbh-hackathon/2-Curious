@@ -94,9 +94,9 @@ export function buildRealWorldObjectPrompt(context?: string): string {
     ? [
         `Child's context: "${trimmedContext}"`,
         "Context disambiguation rules:",
-        '- If the child\'s context directly names a visible real-world object in the photo, select that object and set contextMatch to "exact_match".',
-        '- If the child\'s context loosely describes a visible real-world object (for example, "that shiny wheel thing"), select the closest visible matching object and set contextMatch to "closest_match".',
-        '- If the child\'s context refers to something not visible in the photo, ignore the unmatched item, select the main prominent foreground real-world object instead, and set contextMatch to "fallback_to_main".',
+        '- "exact_match": Use ONLY when the child directly names the visible real-world object (for example, "the red mug" or "the frying pan"). Select that object and set contextMatch to "exact_match".',
+        '- "closest_match": Use when the child describes the object\'s appearance, shape, or function without directly naming it (for example, "that shiny wheel thing" or "the yellow spiky thing you squeeze oranges on"). Select the closest visible matching object and set contextMatch to "closest_match".',
+        '- "fallback_to_main": Use when the child\'s context refers to something not visible in the photo. Ignore the unmatched item, select the main prominent foreground real-world object instead, and set contextMatch to "fallback_to_main".',
       ]
     : [
         "No child context was provided.",
@@ -125,10 +125,14 @@ export function buildRealWorldObjectPrompt(context?: string): string {
     "",
     "Step 4 (Readable photo fields — when `isReadable` is true):",
     '- Set `retakeReason` to "" and `retakeMessage` to "".',
-    '- `subjectNoun`: clean canonical English real-world noun (e.g. "red bicycle", "espresso machine", "blue running shoe").',
+    '- `subjectNoun`: clean canonical English real-world noun for the functional object (e.g. "electric pressure cooker", "Xbox wireless controller", "red bicycle", "blue running shoe"). Strip decorative character IP, cartoon decals, stickers, and consumer brand logos, but keep hardware form-factor names or structural subtypes when they define real physical parts.',
     "- `description`: brief factual visual description covering color, shape, view/pose, and 2-4 visible parts.",
-    '- `espressoPrompt`: ONE concrete drawable noun phrase in English with optional color, pose, or view (e.g. "a red bicycle, side view", "an espresso machine", "a blue running shoe"). No conversational words ("please draw", "show me"), no multi-object scenes, no hands or backgrounds.',
-    '- `fallbackEspressoPrompt`: a simpler stripped-down 2-4 word concrete noun phrase (e.g. "a bicycle", "a coffee machine", "a running shoe") for automatic retry if a detailed prompt is rejected.',
+    "- `espressoPrompt`: ONE concrete English noun phrase that generates an educational labeled-parts SVG diagram for kids ages 5-10, emphasizing the functional object and its real structural or mechanical parts:",
+    '  - Strip decorative character/franchise IP, cartoon faces/decals, stickers, CPG brand logos, and photo/staging jargon (NEVER write "Star Wars", "R2-D2", "Paw Patrol", "with a puppy face", "Nivea", "studio product shot", or "sitting on a surface").',
+    '  - Keep unmistakable hardware form-factor names and functional structural subtypes when they define the real physical parts (e.g. "a white Xbox wireless controller, front view", "an electric pressure cooker, front view", "a steam iron, side view", "a skeleton mechanical wristwatch showing inner gears, front view", "over-ear headphones, three-quarter view").',
+    '  - Always choose the clearest educational textbook diagram viewing angle to expose key parts rather than copying the child\'s awkward or tilted camera angle: use "side view" (bikes, vehicles, irons, shoes), "front view" (controllers, remotes, pressure cookers, watches), or "three-quarter view" (3D appliances, backpacks, juicers, laptops, headphones).',
+    '  - No conversational words ("please draw", "show me"), no multi-object scenes, and no hands or backgrounds.',
+    '- `fallbackEspressoPrompt`: a simpler stripped-down 2-4 word concrete functional noun phrase (e.g. "a pressure cooker", "a game controller", "a bicycle", "a running shoe") for automatic retry if a detailed prompt is rejected.',
     "- `tavilyQuery`: a concise kid-friendly English search query to find fun facts about the chosen object.",
     "- `confidence`: calibrated number from 0.0 to 1.0 reflecting how clearly the target object is visible and identified.",
   ].join("\n");
@@ -138,9 +142,10 @@ export function buildQuickReactionPrompt(): string {
   return [
     "You are Curious Buddy reacting immediately to a photo snapped by a curious child (ages 5-10).",
     "Respond strictly in English JSON matching the provided schema.",
-    "- Keep `roughTopic` to 1-3 broad words (e.g. 'cool machine', 'neat animal', 'fun vehicle', 'mystery find').",
+    "- Keep `roughTopic` to 1-3 broad words (e.g. 'cool machine', 'neat animal', 'fun vehicle', 'kitchen gadgets', 'mystery find').",
     "- Keep `spokenReaction` to 1 short, playful, warm, child-safe English sentence (16 words or fewer) ready for immediate voice playback.",
     "- Use broad, low-commitment phrasing rather than guessing specific exact models or risky details.",
+    "- Cluttered scenes: if the photo contains multiple distinct objects (such as on a kitchen counter, desk, or shelf), react warmly to the broad scene or category (e.g. 'Ooh, lots of cool kitchen gadgets here! Let me take a closer look!') instead of naming one specific item that might contradict what the child wants to explore.",
     "- If the photo looks dark, blurry, or ambiguous, stay playful and curious (e.g. 'Ooh, a mystery photo! Let me squint really closely at that!').",
   ].join("\n");
 }

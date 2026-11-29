@@ -76,6 +76,55 @@ describe("prompt builders", () => {
       expect(prompt).toContain('"fallback_to_main"');
       expect(prompt).not.toContain("No child context was provided.");
     });
+
+    it("provides contrasting examples for exact_match vs closest_match when context is provided", () => {
+      const prompt = buildRealWorldObjectPrompt("the frying pan");
+
+      expect(prompt).toContain("directly names the visible real-world object");
+      expect(prompt).toContain('"the red mug"');
+      expect(prompt).toContain('"the frying pan"');
+      expect(prompt).toContain(
+        "describes the object's appearance, shape, or function without directly naming it",
+      );
+      expect(prompt).toContain('"that shiny wheel thing"');
+      expect(prompt).toContain(
+        '"the yellow spiky thing you squeeze oranges on"',
+      );
+    });
+
+    it("emphasizes educational labeled-parts SVG diagrams and strips decorative IP, cartoon motifs, and photo jargon", () => {
+      const prompt = buildRealWorldObjectPrompt();
+
+      expect(prompt).toContain("educational labeled-parts SVG diagram");
+      expect(prompt).toContain("decorative character/franchise IP");
+      expect(prompt).toContain("cartoon faces/decals");
+      expect(prompt).toContain("CPG brand logos");
+      expect(prompt).toContain("photo/staging jargon");
+      expect(prompt).toContain('"Star Wars"');
+      expect(prompt).toContain('"R2-D2"');
+      expect(prompt).toContain('"Paw Patrol"');
+      expect(prompt).toContain('"with a puppy face"');
+      expect(prompt).toContain('"Nivea"');
+      expect(prompt).toContain('"studio product shot"');
+      expect(prompt).toContain('"sitting on a surface"');
+    });
+
+    it("preserves functional hardware form-factors and enforces canonical textbook diagram viewing angles", () => {
+      const prompt = buildRealWorldObjectPrompt();
+
+      expect(prompt).toContain("hardware form-factor names");
+      expect(prompt).toContain("Xbox wireless controller");
+      expect(prompt).toContain("electric pressure cooker");
+      expect(prompt).toContain("steam iron");
+      expect(prompt).toContain(
+        "skeleton mechanical wristwatch showing inner gears",
+      );
+      expect(prompt).toContain("over-ear headphones");
+      expect(prompt).toContain("educational textbook diagram viewing angle");
+      expect(prompt).toContain('"side view"');
+      expect(prompt).toContain('"front view"');
+      expect(prompt).toContain('"three-quarter view"');
+    });
   });
 
   describe("buildQuickReactionPrompt", () => {
@@ -88,6 +137,18 @@ describe("prompt builders", () => {
       expect(prompt).toContain("playful");
       expect(prompt).toContain("16 words or fewer");
       expect(prompt).toContain("broad, low-commitment phrasing");
+    });
+
+    it("instructs broad scene-level reactions on cluttered multi-object photos", () => {
+      const prompt = buildQuickReactionPrompt();
+
+      expect(prompt).toContain("Cluttered scenes:");
+      expect(prompt).toContain("multiple distinct objects");
+      expect(prompt).toContain("broad scene or category");
+      expect(prompt).toContain("instead of naming one specific item");
+      expect(prompt).toContain(
+        "Ooh, lots of cool kitchen gadgets here! Let me take a closer look!",
+      );
     });
   });
 });
